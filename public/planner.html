@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meal Planner — Recipe Manager</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Recipe Manager</h1>
+      <div class="header-actions">
+        <a href="/" class="btn btn-ghost">← Back to Recipes</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="planner-wrap">
+      <h2 class="planner-heading">Meal Planner</h2>
+      <p class="planner-sub">Tell Claude what you need and it will suggest meals from your saved recipes.</p>
+
+      <!-- Planner form -->
+      <form class="planner-form" id="plannerForm">
+
+        <div class="planner-field">
+          <label class="planner-label" for="mealCount">How many meals are you planning?</label>
+          <input class="planner-input" type="number" id="mealCount" min="1" max="14" value="3" required />
+        </div>
+
+        <div class="planner-field">
+          <label class="planner-label" for="occasionSelect">What's the occasion?</label>
+          <div class="planner-occasion-row">
+            <select class="planner-select" id="occasionSelect">
+              <option value="">No special occasion</option>
+              <option value="Weeknight dinners">Weeknight dinners</option>
+              <option value="Weekend family meals">Weekend family meals</option>
+              <option value="Dinner party">Dinner party / guests coming</option>
+              <option value="Game day">Game day</option>
+              <option value="Holiday meal">Holiday meal</option>
+              <option value="Meal prep / batch cooking">Meal prep / batch cooking</option>
+              <option value="Date night">Date night</option>
+              <option value="other">Other…</option>
+            </select>
+            <input class="planner-input" type="text" id="occasionCustom" placeholder="Describe the occasion…" style="display:none" />
+          </div>
+        </div>
+
+        <div class="planner-field">
+          <label class="planner-label" for="prepTime">How much time do you have per meal?</label>
+          <select class="planner-select" id="prepTime">
+            <option value="">No preference</option>
+            <option value="Quick (under 30 minutes)">Quick — under 30 minutes</option>
+            <option value="Moderate (30–60 minutes)">Moderate — 30 to 60 minutes</option>
+            <option value="Plenty of time (60+ minutes)">Plenty of time — 60+ minutes</option>
+          </select>
+        </div>
+
+        <div class="planner-form-footer">
+          <button type="submit" class="btn btn-primary" id="generateBtn">✦ Generate Meal Plan</button>
+          <div id="plannerStatus" class="status-message" style="margin-top:0.75rem"></div>
+        </div>
+      </form>
+
+      <!-- Results -->
+      <div id="planResults" class="plan-results" style="display:none">
+        <div class="plan-results-heading">Suggested Meal Plan</div>
+        <div id="mealCards"></div>
+        <div id="planNotesEl" class="plan-notes" style="display:none"></div>
+
+        <div class="plan-save-panel">
+          <div class="plan-save-label">Save this plan?</div>
+          <div class="plan-save-row">
+            <input type="text" id="planNameInput" placeholder="Plan name…" />
+            <button class="btn btn-primary" id="savePlanBtn">Save Plan</button>
+            <button class="btn btn-ghost" id="regenerateBtn">Generate Another</button>
+          </div>
+          <div id="saveStatus" class="status-message" style="margin-top:0.5rem"></div>
+        </div>
+      </div>
+
+      <!-- Saved plans -->
+      <div id="savedPlansSection" style="display:none">
+        <div class="saved-plans-heading">Saved Plans</div>
+        <div id="savedPlansGrid" class="plan-saved-grid"></div>
+      </div>
+      <div id="noSavedPlans" style="display:none" class="empty-state">
+        <p>No saved plans yet. Generate one above!</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="planner.js"></script>
+</body>
+</html>

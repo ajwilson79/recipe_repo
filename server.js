@@ -3,7 +3,7 @@ const express = require('express');
 const path = require('path');
 const db = require('./db');
 const { fetchPageContent } = require('./scraper');
-const { extractRecipe, generateGroceryList } = require('./claude');
+const { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList } = require('./claude');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -11,26 +11,48 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Import a recipe from a URL
-app.post('/api/recipes/import', async (req, res) => {
+// Preview a recipe URL — scrapes and extracts but does NOT save
+app.post('/api/recipes/preview', async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
-    const { text, thumbnail } = await fetchPageContent(url);
-    const recipeData = await extractRecipe(text, url);
-    const id = db.insertRecipe({ ...recipeData, thumbnail, source_url: url });
-    const recipe = db.getRecipeById(id);
-    res.json({ recipe });
+    const { text, thumbnail, structuredRecipe } = await fetchPageContent(url);
+    const recipeData = structuredRecipe || await extractRecipe(text, url);
+
+    // JSON-LD recipes won't have categories; get them via a lightweight call
+    if (!recipeData.categories || recipeData.categories.length === 0) {
+      recipeData.categories = await suggestCategories(recipeData.title, recipeData.summary, recipeData.ingredients);
+    }
+
+    res.json({
+      recipe: { ...recipeData, thumbnail, source_url: url },
+      existingCategories: db.getAllCategories(),
+    });
   } catch (err) {
-    console.error('Import error:', err.message);
-    res.status(500).json({ error: err.message || 'Failed to import recipe' });
+    console.error('Preview error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to fetch recipe' });
   }
 });
 
-// Get all recipes (summary list for grid)
+// Save a previewed recipe with user-confirmed categories
+app.post('/api/recipes/import', async (req, res) => {
+  const { recipe, categories = [] } = req.body;
+  if (!recipe) return res.status(400).json({ error: 'Recipe data is required' });
+
+  try {
+    const id = db.insertRecipe({ ...recipe, categories });
+    res.json({ recipe: db.getRecipeById(id) });
+  } catch (err) {
+    console.error('Import error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to save recipe' });
+  }
+});
+
+// Get all recipes with optional ?q=, ?sort=, ?category=
 app.get('/api/recipes', (req, res) => {
-  res.json(db.getAllRecipes());
+  const { q = '', sort = 'newest', category = '' } = req.query;
+  res.json(db.getAllRecipes({ query: q, sort, category }));
 });
 
 // Get a single recipe
@@ -43,6 +65,58 @@ app.get('/api/recipes/:id', (req, res) => {
 // Delete a recipe
 app.delete('/api/recipes/:id', (req, res) => {
   db.deleteRecipe(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+// All unique categories across all recipes
+app.get('/api/categories', (req, res) => {
+  res.json(db.getAllCategories());
+});
+
+// Generate a meal plan suggestion (no save)
+app.post('/api/meal-plans/suggest', async (req, res) => {
+  const { mealCount, occasion, prepTime } = req.body;
+  if (!mealCount || mealCount < 1) return res.status(400).json({ error: 'mealCount is required' });
+
+  const recipes = db.getAllRecipes();
+  if (recipes.length === 0) return res.status(400).json({ error: 'No saved recipes to plan from. Import some recipes first!' });
+
+  try {
+    const plan = await generateMealPlan(recipes, { mealCount, occasion, prepTime });
+    res.json(plan);
+  } catch (err) {
+    console.error('Meal plan error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to generate meal plan' });
+  }
+});
+
+// Save a meal plan
+app.post('/api/meal-plans', (req, res) => {
+  const { name, meal_count, occasion, prep_time, meals, notes } = req.body;
+  if (!name || !meals) return res.status(400).json({ error: 'name and meals are required' });
+  try {
+    const id = db.insertMealPlan({ name, meal_count, occasion, prep_time, meals, notes });
+    res.json({ id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List saved meal plans
+app.get('/api/meal-plans', (req, res) => {
+  res.json(db.getAllMealPlans());
+});
+
+// Get a single saved meal plan
+app.get('/api/meal-plans/:id', (req, res) => {
+  const plan = db.getMealPlanById(Number(req.params.id));
+  if (!plan) return res.status(404).json({ error: 'Plan not found' });
+  res.json(plan);
+});
+
+// Delete a saved meal plan
+app.delete('/api/meal-plans/:id', (req, res) => {
+  db.deleteMealPlan(Number(req.params.id));
   res.json({ ok: true });
 });
 
@@ -68,8 +142,7 @@ app.post('/api/grocery-list', async (req, res) => {
       return res.status(400).json({ error: 'No ingredients found for selected recipes' });
     }
 
-    const groceryList = await generateGroceryList(ingredientStrings);
-    res.json(groceryList);
+    res.json(await generateGroceryList(ingredientStrings));
   } catch (err) {
     console.error('Grocery list error:', err.message);
     res.status(500).json({ error: err.message || 'Failed to generate grocery list' });
@@ -78,4 +151,23 @@ app.post('/api/grocery-list', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Recipe Manager running at http://localhost:${PORT}`);
+  backfillCategories();
 });
+
+// Silently assign categories to any recipes that were saved before this feature
+async function backfillCategories() {
+  const recipes = db.getRecipesNeedingCategories();
+  if (recipes.length === 0) return;
+  console.log(`Backfilling categories for ${recipes.length} recipe(s)…`);
+  for (const r of recipes) {
+    try {
+      const ingredients = JSON.parse(r.ingredients || '[]');
+      const cats = await suggestCategories(r.title, r.summary, ingredients);
+      db.updateRecipeCategories(r.id, cats);
+      await new Promise(res => setTimeout(res, 600));
+    } catch (e) {
+      console.error(`Category backfill failed for recipe ${r.id}:`, e.message);
+    }
+  }
+  console.log('Category backfill complete.');
+}

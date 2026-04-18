@@ -1,15 +1,34 @@
 // State
 let recipes = [];
 let selectedIds = new Set();
+let activeCategory = '';
+let pendingRecipe = null;      // recipe data from preview, waiting for user confirmation
+let pendingCategories = [];    // categories user has selected in the review panel
 
 // DOM refs
 const importForm = document.getElementById('importForm');
 const urlInput = document.getElementById('urlInput');
 const importBtn = document.getElementById('importBtn');
 const importStatus = document.getElementById('importStatus');
+const reviewPanel = document.getElementById('reviewPanel');
+const reviewThumb = document.getElementById('reviewThumb');
+const reviewTitle = document.getElementById('reviewTitle');
+const reviewChips = document.getElementById('reviewChips');
+const reviewExisting = document.getElementById('reviewExisting');
+const reviewCustomInput = document.getElementById('reviewCustomInput');
+const reviewCustomAdd = document.getElementById('reviewCustomAdd');
+const reviewSave = document.getElementById('reviewSave');
+const reviewCancel = document.getElementById('reviewCancel');
 const recipeGrid = document.getElementById('recipeGrid');
 const emptyState = document.getElementById('emptyState');
+const noResults = document.getElementById('noResults');
+const searchInput = document.getElementById('searchInput');
+const searchClear = document.getElementById('searchClear');
+const sortSelect = document.getElementById('sortSelect');
+const searchMeta = document.getElementById('searchMeta');
+const categoryFilter = document.getElementById('categoryFilter');
 const groceryBtn = document.getElementById('groceryBtn');
+const clearSelectionBtn = document.getElementById('clearSelectionBtn');
 const selectedCount = document.getElementById('selectedCount');
 const modal = document.getElementById('modal');
 const modalBody = document.getElementById('modalBody');
@@ -28,14 +47,81 @@ async function api(method, path, body) {
   return data;
 }
 
-// --- Render ---
+// --- Highlight search terms ---
+function highlight(text, query) {
+  if (!query || !text) return escHtml(text || '');
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return escHtml(text).replace(new RegExp(`(${escaped})`, 'gi'), '<mark>$1</mark>');
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// --- Category filter bar ---
+async function loadCategoryFilter() {
+  const cats = await api('GET', '/api/categories');
+  renderCategoryFilter(cats);
+}
+
+function renderCategoryFilter(cats) {
+  categoryFilter.innerHTML = '';
+  if (cats.length === 0) return;
+
+  const all = makeFilterChip('All', activeCategory === '');
+  all.addEventListener('click', () => { activeCategory = ''; renderCategoryFilter(cats); loadRecipes(); });
+  categoryFilter.appendChild(all);
+
+  for (const cat of cats) {
+    const chip = makeFilterChip(cat, activeCategory === cat);
+    chip.addEventListener('click', () => {
+      activeCategory = activeCategory === cat ? '' : cat;
+      renderCategoryFilter(cats);
+      loadRecipes();
+    });
+    categoryFilter.appendChild(chip);
+  }
+}
+
+function makeFilterChip(label, active) {
+  const btn = document.createElement('button');
+  btn.className = 'filter-chip' + (active ? ' filter-chip-active' : '');
+  btn.textContent = label;
+  return btn;
+}
+
+// --- Render grid ---
 function renderGrid() {
+  const query = searchInput.value.trim();
   recipeGrid.innerHTML = '';
-  if (recipes.length === 0) {
+
+  if (recipes.length === 0 && !query && !activeCategory) {
     emptyState.style.display = 'block';
+    noResults.style.display = 'none';
+    searchMeta.style.display = 'none';
     return;
   }
+
   emptyState.style.display = 'none';
+
+  if (recipes.length === 0) {
+    noResults.style.display = 'block';
+    searchMeta.style.display = 'none';
+    return;
+  }
+
+  noResults.style.display = 'none';
+
+  if (query || activeCategory) {
+    searchMeta.style.display = 'block';
+    const parts = [];
+    if (query) parts.push(`"${query}"`);
+    if (activeCategory) parts.push(activeCategory);
+    searchMeta.textContent = `${recipes.length} result${recipes.length === 1 ? '' : 's'}${parts.length ? ' for ' + parts.join(' · ') : ''}`;
+  } else {
+    searchMeta.style.display = 'none';
+  }
 
   for (const recipe of recipes) {
     const card = document.createElement('div');
@@ -43,6 +129,8 @@ function renderGrid() {
     card.dataset.id = recipe.id;
 
     const isChecked = selectedIds.has(recipe.id);
+    const cats = JSON.parse(recipe.categories || '[]');
+    const catChips = cats.map(c => `<span class="card-category-chip">${escHtml(c)}</span>`).join('');
 
     card.innerHTML = `
       <input type="checkbox" class="card-checkbox" data-id="${recipe.id}" ${isChecked ? 'checked' : ''} title="Select for grocery list" />
@@ -51,18 +139,27 @@ function renderGrid() {
         : `<div class="card-thumb-placeholder">&#127859;</div>`
       }
       <div class="card-body">
-        <div class="card-title">${escHtml(recipe.title)}</div>
-        ${recipe.summary ? `<div class="card-summary">${escHtml(recipe.summary)}</div>` : ''}
+        <div class="card-title">${highlight(recipe.title, query)}</div>
+        ${recipe.summary ? `<div class="card-summary">${highlight(recipe.summary, query)}</div>` : ''}
+        ${catChips ? `<div class="card-categories">${catChips}</div>` : ''}
       </div>
       <div class="card-actions">
         <button class="delete-btn" data-id="${recipe.id}" title="Delete recipe">Delete</button>
       </div>
     `;
 
-    // Click card body → open detail (not checkbox or delete)
     card.addEventListener('click', (e) => {
-      if (e.target.classList.contains('card-checkbox') || e.target.classList.contains('delete-btn')) return;
+      if (e.target.classList.contains('card-checkbox') || e.target.classList.contains('delete-btn') || e.target.classList.contains('card-category-chip')) return;
       openRecipeModal(recipe.id);
+    });
+
+    // Clicking a category chip on the card filters by that category
+    card.querySelectorAll('.card-category-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        activeCategory = chip.textContent;
+        loadCategoryFilter();
+        loadRecipes();
+      });
     });
 
     recipeGrid.appendChild(card);
@@ -72,23 +169,47 @@ function renderGrid() {
 function updateGroceryBtn() {
   selectedCount.textContent = selectedIds.size;
   groceryBtn.disabled = selectedIds.size === 0;
+  clearSelectionBtn.disabled = selectedIds.size === 0;
 }
 
-function escHtml(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+clearSelectionBtn.addEventListener('click', () => {
+  selectedIds.clear();
+  renderGrid();
+  updateGroceryBtn();
+});
 
 // --- Load recipes ---
 async function loadRecipes() {
-  recipes = await api('GET', '/api/recipes');
-  // Remove stale selections
+  const q = searchInput.value.trim();
+  const sort = sortSelect.value;
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (sort !== 'newest') params.set('sort', sort);
+  if (activeCategory) params.set('category', activeCategory);
+  const qs = params.toString();
+  recipes = await api('GET', `/api/recipes${qs ? '?' + qs : ''}`);
   selectedIds = new Set([...selectedIds].filter(id => recipes.some(r => r.id === id)));
   renderGrid();
   updateGroceryBtn();
 }
 
-// --- Import ---
+// --- Search wiring ---
+let searchDebounce;
+searchInput.addEventListener('input', () => {
+  searchClear.style.display = searchInput.value ? 'block' : 'none';
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(loadRecipes, 300);
+});
+
+searchClear.addEventListener('click', () => {
+  searchInput.value = '';
+  searchClear.style.display = 'none';
+  loadRecipes();
+});
+
+sortSelect.addEventListener('change', loadRecipes);
+
+// --- Two-step import ---
 importForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = urlInput.value.trim();
@@ -96,17 +217,110 @@ importForm.addEventListener('submit', async (e) => {
 
   setStatus('loading', '<span class="spinner"></span>Fetching and extracting recipe…');
   importBtn.disabled = true;
+  reviewPanel.style.display = 'none';
 
   try {
-    await api('POST', '/api/recipes/import', { url });
-    setStatus('success', 'Recipe imported successfully!');
+    const { recipe, existingCategories } = await api('POST', '/api/recipes/preview', { url });
+    pendingRecipe = recipe;
+    pendingCategories = [...(recipe.categories || [])];
+    showReviewPanel(recipe, existingCategories);
+    setStatus('', '');
+  } catch (err) {
+    setStatus('error', err.message);
+    importBtn.disabled = false;
+  }
+});
+
+function showReviewPanel(recipe, existingCategories) {
+  reviewTitle.textContent = recipe.title;
+
+  if (recipe.thumbnail) {
+    reviewThumb.src = recipe.thumbnail;
+    reviewThumb.style.display = 'block';
+  } else {
+    reviewThumb.style.display = 'none';
+  }
+
+  renderReviewChips();
+
+  // Show existing categories that aren't already selected
+  reviewExisting.innerHTML = '';
+  const suggestions = existingCategories.filter(c => !pendingCategories.includes(c));
+  if (suggestions.length === 0) {
+    reviewExisting.parentElement.style.display = 'none';
+  } else {
+    reviewExisting.parentElement.style.display = '';
+    for (const cat of suggestions) {
+      const chip = document.createElement('span');
+      chip.className = 'chip chip-add';
+      chip.textContent = '+ ' + cat;
+      chip.addEventListener('click', () => {
+        if (!pendingCategories.includes(cat)) {
+          pendingCategories.push(cat);
+          renderReviewChips();
+          chip.remove();
+          if (reviewExisting.children.length === 0) reviewExisting.parentElement.style.display = 'none';
+        }
+      });
+      reviewExisting.appendChild(chip);
+    }
+  }
+
+  reviewCustomInput.value = '';
+  reviewPanel.style.display = 'block';
+}
+
+function renderReviewChips() {
+  reviewChips.innerHTML = '';
+  for (const cat of pendingCategories) {
+    const chip = document.createElement('span');
+    chip.className = 'chip chip-selected';
+    chip.innerHTML = `${escHtml(cat)} <button class="chip-remove" aria-label="Remove">&times;</button>`;
+    chip.querySelector('.chip-remove').addEventListener('click', () => {
+      pendingCategories = pendingCategories.filter(c => c !== cat);
+      renderReviewChips();
+    });
+    reviewChips.appendChild(chip);
+  }
+}
+
+reviewCustomAdd.addEventListener('click', addCustomCategory);
+reviewCustomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomCategory(); } });
+
+function addCustomCategory() {
+  const val = reviewCustomInput.value.trim();
+  if (!val || pendingCategories.includes(val)) return;
+  pendingCategories.push(val);
+  renderReviewChips();
+  reviewCustomInput.value = '';
+}
+
+reviewSave.addEventListener('click', async () => {
+  if (!pendingRecipe) return;
+  reviewSave.disabled = true;
+  setStatus('loading', '<span class="spinner"></span>Saving recipe…');
+
+  try {
+    await api('POST', '/api/recipes/import', { recipe: pendingRecipe, categories: pendingCategories });
+    setStatus('success', 'Recipe saved!');
     urlInput.value = '';
+    pendingRecipe = null;
+    reviewPanel.style.display = 'none';
+    importBtn.disabled = false;
+    await loadCategoryFilter();
     await loadRecipes();
   } catch (err) {
     setStatus('error', err.message);
   } finally {
-    importBtn.disabled = false;
+    reviewSave.disabled = false;
   }
+});
+
+reviewCancel.addEventListener('click', () => {
+  pendingRecipe = null;
+  reviewPanel.style.display = 'none';
+  importBtn.disabled = false;
+  setStatus('', '');
 });
 
 function setStatus(type, html) {
@@ -130,6 +344,7 @@ recipeGrid.addEventListener('click', async (e) => {
   try {
     await api('DELETE', `/api/recipes/${id}`);
     selectedIds.delete(id);
+    await loadCategoryFilter();
     await loadRecipes();
   } catch (err) {
     alert('Failed to delete: ' + err.message);
@@ -155,6 +370,11 @@ function buildRecipeDetailHTML(r) {
   const source = r.source_url ? `<div class="recipe-source">Source: <a href="${escHtml(r.source_url)}" target="_blank" rel="noopener">${escHtml(r.source_url)}</a></div>` : '';
   const summary = r.summary ? `<div class="recipe-summary">${escHtml(r.summary)}</div>` : '';
 
+  const catChips = (r.categories || []).map(c =>
+    `<span class="chip chip-detail" data-cat="${escHtml(c)}">${escHtml(c)}</span>`
+  ).join('');
+  const catsSection = catChips ? `<div class="recipe-categories">${catChips}</div>` : '';
+
   const ingredients = r.ingredients.map(ing => {
     const qty = [ing.quantity, ing.unit].filter(Boolean).join(' ');
     return `<li><span class="ing-qty">${escHtml(qty)}</span><span>${escHtml(ing.name)}</span></li>`;
@@ -167,6 +387,7 @@ function buildRecipeDetailHTML(r) {
       ${thumb}
       <h2>${escHtml(r.title)}</h2>
       ${source}
+      ${catsSection}
       ${summary}
       <h3>Ingredients</h3>
       <ul class="ingredients-list">${ingredients}</ul>
@@ -175,6 +396,16 @@ function buildRecipeDetailHTML(r) {
     </div>
   `;
 }
+
+// Category chips in detail modal filter the grid when clicked
+modalBody.addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip-detail');
+  if (!chip) return;
+  activeCategory = chip.dataset.cat;
+  closeModal();
+  loadCategoryFilter();
+  loadRecipes();
+});
 
 function closeModal() {
   modal.style.display = 'none';
@@ -232,4 +463,5 @@ groceryModalClose.addEventListener('click', closeGroceryModal);
 groceryModal.querySelector('.modal-backdrop').addEventListener('click', closeGroceryModal);
 
 // --- Init ---
+loadCategoryFilter();
 loadRecipes();
