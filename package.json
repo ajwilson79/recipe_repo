@@ -1,0 +1,30 @@
+{
+  "name": "recipe_repo",
+  "version": "1.0.0",
+  "description": "A personal recipe manager that strips away the blog posts and life stories from recipe websites, saving just the ingredients and instructions. Paste any recipe URL to extract and save a clean version, then select multiple recipes to auto-generate a consolidated grocery list with ingredients intelligently combined.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ajwilson79/recipe_repo.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ajwilson79/recipe_repo/issues"
+  },
+  "homepage": "https://github.com/ajwilson79/recipe_repo#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.90.0",
+    "axios": "^1.15.0",
+    "better-sqlite3": "^12.9.0",
+    "cheerio": "^1.2.0",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1"
+  }
+}

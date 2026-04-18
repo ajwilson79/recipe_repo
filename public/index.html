@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recipe Manager</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Recipe Manager</h1>
+      <button id="groceryBtn" class="btn btn-secondary" disabled>Generate Grocery List (<span id="selectedCount">0</span>)</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Import bar -->
+    <section class="import-section">
+      <form id="importForm">
+        <input type="url" id="urlInput" placeholder="Paste a recipe URL and press Import..." required />
+        <button type="submit" class="btn btn-primary" id="importBtn">Import</button>
+      </form>
+      <div id="importStatus" class="status-message"></div>
+    </section>
+
+    <!-- Recipe grid -->
+    <section id="recipeGrid" class="recipe-grid"></section>
+    <div id="emptyState" class="empty-state" style="display:none">
+      <p>No recipes yet. Paste a URL above to import your first recipe.</p>
+    </div>
+  </main>
+
+  <!-- Recipe detail modal -->
+  <div id="modal" class="modal" role="dialog" aria-modal="true" style="display:none">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <button class="modal-close" id="modalClose" aria-label="Close">&times;</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Grocery list modal -->
+  <div id="groceryModal" class="modal" role="dialog" aria-modal="true" style="display:none">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-wide">
+      <button class="modal-close" id="groceryModalClose" aria-label="Close">&times;</button>
+      <div id="groceryModalBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
