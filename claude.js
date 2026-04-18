@@ -157,4 +157,55 @@ ${JSON.stringify(catalog, null, 2)}`,
   return JSON.parse(raw);
 }
 
-module.exports = { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList };
+async function discoverRecipesStreaming(query, onRecipe) {
+  const userPrompt = `Search the web for 5 diverse recipes matching: "${query}"
+
+After searching, output EXACTLY 5 lines — one per recipe — in this format with NO other text:
+RECIPE:{"title":"...","url":"https://...","summary":"2 sentences.","main_ingredients":["ing1","ing2","ing3","ing4"],"prep_time":"X minutes","cook_time":"X minutes","difficulty":"Easy"}
+
+Each line must start with RECIPE: followed immediately by a valid JSON object. Use real URLs from actual recipe websites.`;
+
+  const messages = [{ role: 'user', content: userPrompt }];
+
+  for (let i = 0; i < 10; i++) {
+    let textBuffer = '';
+
+    const stream = client.messages.stream({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 4096,
+      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      messages,
+    });
+
+    stream.on('text', (text) => {
+      textBuffer += text;
+      const lines = textBuffer.split('\n');
+      textBuffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const t = line.trim();
+        if (t.startsWith('RECIPE:')) {
+          try { onRecipe(JSON.parse(t.slice(7).trim())); } catch { /* malformed, skip */ }
+        }
+      }
+    });
+
+    const finalMsg = await stream.finalMessage();
+
+    // Flush any remaining buffered line
+    const remaining = textBuffer.trim();
+    if (remaining.startsWith('RECIPE:')) {
+      try { onRecipe(JSON.parse(remaining.slice(7).trim())); } catch {}
+    }
+
+    if (finalMsg.stop_reason === 'end_turn') break;
+
+    if (finalMsg.stop_reason === 'tool_use') {
+      messages.push({ role: 'assistant', content: finalMsg.content });
+      messages.push({ role: 'user', content: 'Please output the 5 RECIPE: lines now.' });
+    } else {
+      break;
+    }
+  }
+}
+
+module.exports = { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming };

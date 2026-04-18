@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Discover Recipes — Just the Recipe</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1><a href="/" style="color:inherit;text-decoration:none;">Just the Recipe</a></h1>
+      <div class="header-actions">
+        <a href="/" class="btn btn-ghost">My Recipes</a>
+        <a href="/planner.html" class="btn btn-ghost">Meal Planner</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="jeter-hero">
+    <div class="jeter-hero-content">
+      <div class="jeter-eyebrow">Meet your sous chef</div>
+      <h2 class="jeter-name">JeTeR</h2>
+      <p class="jeter-tagline">Tell JeTeR what you're craving, what's in your pantry, or what occasion you're cooking for — it'll find the perfect recipes.</p>
+      <form class="jeter-form" id="discoverForm">
+        <div class="jeter-input-wrap">
+          <input
+            type="text"
+            id="discoverInput"
+            class="jeter-input"
+            placeholder="e.g. 'quick weeknight pasta', 'uses zucchini and feta'…"
+            autocomplete="off"
+            required
+          />
+          <button type="submit" class="btn btn-primary jeter-search-btn" id="discoverBtn">Search</button>
+        </div>
+        <div id="discoverStatus" class="status-message"></div>
+      </form>
+    </div>
+    <div class="jeter-hero-image">
+      <img src="jeter.png" alt="JeTeR the robot chef" />
+    </div>
+  </div>
+
+  <main>
+    <div class="discover-wrap">
+      <div id="discoverResults" class="discover-results" style="display:none"></div>
+    </div>
+  </main>
+
+  <!-- Import review modal -->
+  <div id="discoverModal" class="modal" role="dialog" aria-modal="true" style="display:none">
+    <div class="modal-backdrop" id="discoverModalBackdrop"></div>
+    <div class="modal-content">
+      <button class="modal-close" id="discoverModalClose" aria-label="Close">&times;</button>
+      <div id="discoverModalBody"></div>
+    </div>
+  </div>
+
+  <script src="discover.js"></script>
+</body>
+</html>

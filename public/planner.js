@@ -4,7 +4,7 @@ let generatedPlan = null;
 // DOM refs
 const plannerForm = document.getElementById('plannerForm');
 const mealCountInput = document.getElementById('mealCount');
-const occasionSelect = document.getElementById('occasionSelect');
+const occasionChips = document.getElementById('occasionChips');
 const occasionCustom = document.getElementById('occasionCustom');
 const prepTimeSelect = document.getElementById('prepTime');
 const generateBtn = document.getElementById('generateBtn');
@@ -15,6 +15,15 @@ const planNotesEl = document.getElementById('planNotesEl');
 const planNameInput = document.getElementById('planNameInput');
 const savePlanBtn = document.getElementById('savePlanBtn');
 const regenerateBtn = document.getElementById('regenerateBtn');
+const groceryListBtn = document.getElementById('groceryListBtn');
+const groceryModal = document.getElementById('groceryModal');
+const groceryModalBody = document.getElementById('groceryModalBody');
+const groceryModalClose = document.getElementById('groceryModalClose');
+const groceryModalBackdrop = document.getElementById('groceryModalBackdrop');
+const recipeModal = document.getElementById('recipeModal');
+const recipeModalBody = document.getElementById('recipeModalBody');
+const recipeModalClose = document.getElementById('recipeModalClose');
+const recipeModalBackdrop = document.getElementById('recipeModalBackdrop');
 const saveStatus = document.getElementById('saveStatus');
 const savedPlansSection = document.getElementById('savedPlansSection');
 const noSavedPlans = document.getElementById('noSavedPlans');
@@ -39,8 +48,31 @@ function formatDate(dt) {
   return new Date(dt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// --- Occasion chip multi-select ---
+const selectedOccasions = new Set();
+
+occasionChips.addEventListener('click', (e) => {
+  const chip = e.target.closest('.occ-chip');
+  if (!chip) return;
+  const val = chip.dataset.value;
+
+  if (selectedOccasions.has(val)) {
+    selectedOccasions.delete(val);
+    chip.classList.remove('occ-chip-active');
+  } else {
+    selectedOccasions.add(val);
+    chip.classList.add('occ-chip-active');
+  }
+
+  occasionCustom.style.display = selectedOccasions.has('other') ? 'block' : 'none';
+  if (!selectedOccasions.has('other')) occasionCustom.value = '';
+});
+
 function occasionValue() {
-  return occasionSelect.value === 'other' ? occasionCustom.value.trim() : occasionSelect.value;
+  const parts = [...selectedOccasions]
+    .map(v => v === 'other' ? occasionCustom.value.trim() : v)
+    .filter(Boolean);
+  return parts.join(', ');
 }
 
 function autoplanName() {
@@ -49,11 +81,6 @@ function autoplanName() {
   const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return `${count} ${occ} · ${date}`;
 }
-
-// Show/hide custom occasion input
-occasionSelect.addEventListener('change', () => {
-  occasionCustom.style.display = occasionSelect.value === 'other' ? 'block' : 'none';
-});
 
 // --- Generate ---
 plannerForm.addEventListener('submit', async (e) => {
@@ -70,7 +97,7 @@ async function runGenerate() {
 
   generateBtn.disabled = true;
   plannerStatus.className = 'status-message loading';
-  plannerStatus.innerHTML = '<span class="spinner"></span>Claude is building your meal plan…';
+  plannerStatus.innerHTML = '<span class="spinner"></span>JeTeR is building your meal plan…';
   planResults.style.display = 'none';
 
   try {
@@ -157,9 +184,13 @@ savePlanBtn.addEventListener('click', async () => {
   }
 });
 
+// Cache of fully-loaded plan details (id → plan object with meals array)
+const loadedPlans = new Map();
+
 // --- Load saved plans ---
 async function loadSavedPlans() {
   const plans = await api('GET', '/api/meal-plans');
+  loadedPlans.clear();
   renderSavedPlans(plans);
 }
 
@@ -186,6 +217,7 @@ function renderSavedPlans(plans) {
         <div class="plan-card-meta">${escHtml(meta)}</div>
         <div class="plan-card-actions">
           <button class="btn btn-ghost btn-sm view-plan-btn" data-id="${plan.id}">View</button>
+          <button class="btn btn-secondary btn-sm saved-grocery-btn" data-id="${plan.id}">🛒 Grocery List</button>
           <button class="btn btn-ghost btn-sm delete-plan-btn" data-id="${plan.id}" style="color:var(--danger)">Delete</button>
         </div>
         <div class="plan-card-meals" id="plan-meals-${plan.id}" style="display:none"></div>
@@ -194,10 +226,19 @@ function renderSavedPlans(plans) {
   }).join('');
 }
 
-// View / delete plan delegation
+async function fetchAndCachePlan(id) {
+  if (!loadedPlans.has(id)) {
+    const plan = await api('GET', `/api/meal-plans/${id}`);
+    loadedPlans.set(id, plan);
+  }
+  return loadedPlans.get(id);
+}
+
+// View / delete / grocery delegation on saved plans
 savedPlansGrid.addEventListener('click', async (e) => {
   const viewBtn = e.target.closest('.view-plan-btn');
   const deleteBtn = e.target.closest('.delete-plan-btn');
+  const groceryBtn = e.target.closest('.saved-grocery-btn');
 
   if (viewBtn) {
     const id = Number(viewBtn.dataset.id);
@@ -208,11 +249,11 @@ savedPlansGrid.addEventListener('click', async (e) => {
       return;
     }
     try {
-      const plan = await api('GET', `/api/meal-plans/${id}`);  // We'll add this endpoint
+      const plan = await fetchAndCachePlan(id);
       mealsEl.innerHTML = plan.meals.map(m => `
         <div class="plan-card-meal-row">
           <span class="plan-card-meal-slot">${escHtml(m.slot)}</span>
-          <span>${escHtml(m.recipe_title)}</span>
+          <button class="plan-card-meal-link" data-recipe-id="${m.recipe_id}">${escHtml(m.recipe_title)} →</button>
         </div>
       `).join('');
       if (plan.notes) mealsEl.innerHTML += `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem">${escHtml(plan.notes)}</div>`;
@@ -220,6 +261,21 @@ savedPlansGrid.addEventListener('click', async (e) => {
       viewBtn.textContent = 'Hide';
     } catch (err) {
       alert('Failed to load plan: ' + err.message);
+    }
+  }
+
+  if (groceryBtn) {
+    const id = Number(groceryBtn.dataset.id);
+    groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> JeTeR is building your grocery list…</div>';
+    groceryModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    try {
+      const plan = await fetchAndCachePlan(id);
+      const ids = plan.meals.map(m => m.recipe_id).filter(Boolean);
+      const result = await api('POST', '/api/grocery-list', { ids });
+      groceryModalBody.innerHTML = buildGroceryHTML(result, plan.meals);
+    } catch (err) {
+      groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
     }
   }
 
@@ -234,6 +290,105 @@ savedPlansGrid.addEventListener('click', async (e) => {
     }
   }
 });
+
+// Recipe link clicks inside expanded saved plan rows
+savedPlansGrid.addEventListener('click', (e) => {
+  const btn = e.target.closest('.plan-card-meal-link');
+  if (btn && btn.dataset.recipeId) openRecipeModal(Number(btn.dataset.recipeId));
+});
+
+// --- Recipe detail modal ---
+async function openRecipeModal(id) {
+  recipeModalBody.innerHTML = '<div style="text-align:center;padding:2rem"><span class="spinner"></span> Loading…</div>';
+  recipeModal.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  try {
+    const r = await api('GET', `/api/recipes/${id}`);
+    recipeModalBody.innerHTML = buildRecipeDetailHTML(r);
+  } catch (err) {
+    recipeModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
+  }
+}
+
+function buildRecipeDetailHTML(r) {
+  const thumb = r.thumbnail ? `<img class="recipe-detail-thumb" src="${escHtml(r.thumbnail)}" alt="" onerror="this.style.display='none'" />` : '';
+  const source = r.source_url ? `<div class="recipe-source">Source: <a href="${escHtml(r.source_url)}" target="_blank" rel="noopener">${escHtml(r.source_url)}</a></div>` : '';
+  const summary = r.summary ? `<div class="recipe-summary">${escHtml(r.summary)}</div>` : '';
+  const catChips = (r.categories || []).map(c => `<span class="chip chip-detail">${escHtml(c)}</span>`).join('');
+  const catsSection = catChips ? `<div class="recipe-categories">${catChips}</div>` : '';
+  const ingredients = r.ingredients.map(ing => {
+    const qty = [ing.quantity, ing.unit].filter(Boolean).join(' ');
+    return `<li><span class="ing-qty">${escHtml(qty)}</span><span>${escHtml(ing.name)}</span></li>`;
+  }).join('');
+  const instructions = r.instructions.map(step => `<li>${escHtml(step)}</li>`).join('');
+  return `
+    <div class="recipe-detail">
+      ${thumb}
+      <h2>${escHtml(r.title)}</h2>
+      ${source}
+      ${catsSection}
+      ${summary}
+      <h3>Ingredients</h3>
+      <ul class="ingredients-list">${ingredients}</ul>
+      <h3>Instructions</h3>
+      <ol class="instructions-list">${instructions}</ol>
+    </div>
+  `;
+}
+
+function closeRecipeModal() {
+  recipeModal.style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+recipeModalClose.addEventListener('click', closeRecipeModal);
+recipeModalBackdrop.addEventListener('click', closeRecipeModal);
+
+// --- Grocery list ---
+groceryListBtn.addEventListener('click', async () => {
+  if (!generatedPlan) return;
+  const ids = generatedPlan.meals.map(m => m.recipe_id).filter(Boolean);
+  if (ids.length === 0) return;
+
+  groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> JeTeR is building your grocery list…</div>';
+  groceryModal.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+
+  try {
+    const result = await api('POST', '/api/grocery-list', { ids });
+    groceryModalBody.innerHTML = buildGroceryHTML(result, generatedPlan.meals);
+  } catch (err) {
+    groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
+  }
+});
+
+function buildGroceryHTML(data, meals) {
+  const titles = meals.map(m => escHtml(m.recipe_title)).join(', ');
+  const categoriesHTML = data.categories.map(cat => `
+    <div class="grocery-category">
+      <h3>${escHtml(cat.name)}</h3>
+      <ul>${cat.items.map(item => `<li>${escHtml(item)}</li>`).join('')}</ul>
+    </div>
+  `).join('');
+
+  return `
+    <div class="grocery-header">
+      <h2>Grocery List</h2>
+      <p>${titles}</p>
+    </div>
+    <button class="btn btn-ghost grocery-print-btn" onclick="window.print()">Print List</button>
+    <div class="grocery-columns">${categoriesHTML}</div>
+  `;
+}
+
+function closeGroceryModal() {
+  groceryModal.style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+groceryModalClose.addEventListener('click', closeGroceryModal);
+groceryModalBackdrop.addEventListener('click', closeGroceryModal);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeGroceryModal(); closeRecipeModal(); } });
 
 // --- Init ---
 loadSavedPlans();

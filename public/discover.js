@@ -1,0 +1,327 @@
+const discoverForm = document.getElementById('discoverForm');
+const discoverInput = document.getElementById('discoverInput');
+const discoverBtn = document.getElementById('discoverBtn');
+const discoverStatus = document.getElementById('discoverStatus');
+const discoverResults = document.getElementById('discoverResults');
+const discoverModal = document.getElementById('discoverModal');
+const discoverModalClose = document.getElementById('discoverModalClose');
+const discoverModalBackdrop = document.getElementById('discoverModalBackdrop');
+const discoverModalBody = document.getElementById('discoverModalBody');
+
+const DIFFICULTY_COLOR = { Easy: '#2d6a4f', Medium: '#b36200', Hard: '#c0392b' };
+
+let pendingImport = null;
+let skeletonsFilled = 0;
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function setStatus(msg, type = '') {
+  discoverStatus.textContent = msg;
+  discoverStatus.className = 'status-message' + (type ? ' ' + type : '');
+}
+
+// --- Skeleton cards ---
+function renderSkeletons(count) {
+  discoverResults.innerHTML = '';
+  discoverResults.style.display = 'block';
+  skeletonsFilled = 0;
+  for (let i = 0; i < count; i++) {
+    const card = document.createElement('div');
+    card.className = 'discover-card discover-skeleton';
+    card.innerHTML = `
+      <div class="discover-card-thumb-wrap skel-block"></div>
+      <div class="discover-card-body">
+        <div class="discover-card-top">
+          <div class="skel-block skel-title"></div>
+          <div class="skel-block skel-btn"></div>
+        </div>
+        <div class="skel-block skel-line"></div>
+        <div class="skel-block skel-line skel-short"></div>
+        <div class="skel-block skel-pills"></div>
+        <div class="skel-block skel-meta"></div>
+      </div>
+    `;
+    discoverResults.appendChild(card);
+  }
+}
+
+// --- Individual card creation ---
+function createRecipeCard(recipe, idx) {
+  const card = document.createElement('div');
+  card.className = 'discover-card';
+
+  const ingredientPills = (recipe.main_ingredients || [])
+    .map(i => `<span class="discover-ingredient">${escHtml(i)}</span>`)
+    .join('');
+  const diffColor = DIFFICULTY_COLOR[recipe.difficulty] || '#6b6b6b';
+
+  card.innerHTML = `
+    <div class="discover-card-thumb-wrap">
+      <div class="discover-card-placeholder">🍽️</div>
+      <img class="discover-card-img" style="display:none" alt="" />
+    </div>
+    <div class="discover-card-body">
+      <div class="discover-card-top">
+        <h3 class="discover-card-title">${escHtml(recipe.title)}</h3>
+        <button class="btn btn-primary discover-import-btn">Import</button>
+      </div>
+      <p class="discover-card-summary">${escHtml(recipe.summary)}</p>
+      ${ingredientPills ? `<div class="discover-ingredients">${ingredientPills}</div>` : ''}
+      <div class="discover-meta">
+        ${recipe.prep_time ? `<span class="discover-meta-item">⏱ <strong>Prep:</strong> ${escHtml(recipe.prep_time)}</span>` : ''}
+        ${recipe.cook_time ? `<span class="discover-meta-item">🍳 <strong>Cook:</strong> ${escHtml(recipe.cook_time)}</span>` : ''}
+        ${recipe.difficulty ? `<span class="discover-meta-item discover-difficulty" style="color:${diffColor}">● ${escHtml(recipe.difficulty)}</span>` : ''}
+        <a class="discover-source-link" href="${escHtml(recipe.url)}" target="_blank" rel="noopener">View original ↗</a>
+      </div>
+      <div class="discover-import-status"></div>
+    </div>
+  `;
+
+  const importBtn = card.querySelector('.discover-import-btn');
+  const statusEl = card.querySelector('.discover-import-status');
+  importBtn.addEventListener('click', () => startImport(recipe, importBtn, statusEl));
+
+  return card;
+}
+
+function replaceNextSkeleton(recipe) {
+  const skeleton = discoverResults.querySelector('.discover-skeleton');
+  if (skeleton) {
+    const card = createRecipeCard(recipe, skeletonsFilled);
+    skeleton.replaceWith(card);
+    loadThumbnail(recipe.url, card);
+  }
+  skeletonsFilled++;
+}
+
+// --- Thumbnail lazy loading (per card) ---
+async function loadThumbnail(url, card) {
+  try {
+    const res = await fetch(`/api/thumbnail?url=${encodeURIComponent(url)}`);
+    const data = await res.json();
+    if (data.thumbnail && card.isConnected) {
+      const img = card.querySelector('.discover-card-img');
+      const placeholder = card.querySelector('.discover-card-placeholder');
+      if (img && placeholder) {
+        img.src = data.thumbnail;
+        img.onload = () => { img.style.display = 'block'; placeholder.style.display = 'none'; };
+      }
+    }
+  } catch { /* silent */ }
+}
+
+// --- Import: step 1 preview then show modal ---
+async function startImport(recipe, btn, statusEl) {
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  statusEl.textContent = '';
+  statusEl.className = 'discover-import-status';
+
+  try {
+    const res = await fetch('/api/recipes/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: recipe.url }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to fetch recipe');
+
+    pendingImport = {
+      recipe: data.recipe,
+      categories: [...(data.recipe.categories || [])],
+      existingCategories: data.existingCategories || [],
+      btn,
+      statusEl,
+    };
+
+    btn.textContent = 'Review…';
+    showReviewModal();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Import';
+    statusEl.textContent = err.message;
+    statusEl.className = 'discover-import-status error';
+  }
+}
+
+// --- Review modal ---
+function showReviewModal() {
+  renderModalBody();
+  discoverModal.style.display = 'flex';
+}
+
+function renderModalBody() {
+  const { recipe, categories, existingCategories } = pendingImport;
+
+  const thumbHtml = recipe.thumbnail
+    ? `<img src="${escHtml(recipe.thumbnail)}" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-bottom:1rem;" />`
+    : '';
+
+  const selectedChips = categories.map((cat, i) =>
+    `<span class="chip chip-selected">${escHtml(cat)}<button class="chip-remove" data-index="${i}" title="Remove">×</button></span>`
+  ).join('');
+
+  const addableChips = existingCategories
+    .filter(c => !categories.includes(c))
+    .map(c => `<span class="chip chip-add" data-cat="${escHtml(c)}">${escHtml(c)}</span>`)
+    .join('');
+
+  discoverModalBody.innerHTML = `
+    ${thumbHtml}
+    <div class="review-title" style="font-size:1.1rem;font-weight:700;margin-bottom:1rem;">${escHtml(recipe.title)}</div>
+    <div class="review-label">Categories <span class="review-hint">— click to remove</span></div>
+    <div id="dmChips" class="chip-group" style="margin-bottom:0.75rem;">${selectedChips || '<span style="color:var(--text-muted);font-size:0.85rem;">No categories yet</span>'}</div>
+    ${addableChips ? `<div class="review-existing-label">Add from existing:</div><div id="dmExisting" class="chip-group chip-group-sm" style="margin-bottom:0.75rem;">${addableChips}</div>` : ''}
+    <div class="review-custom-row" style="margin-bottom:1rem;">
+      <input id="dmCustomInput" type="text" class="custom-cat-input" placeholder="New category…" />
+      <button id="dmCustomAdd" class="btn btn-ghost btn-sm">Add</button>
+    </div>
+    <div class="review-actions">
+      <button id="dmSave" class="btn btn-primary">Save Recipe</button>
+      <button id="dmCancel" class="btn btn-ghost">Cancel</button>
+    </div>
+    <div id="dmStatus" class="status-message" style="margin-top:0.5rem;"></div>
+  `;
+
+  discoverModalBody.querySelectorAll('.chip-remove').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pendingImport.categories.splice(Number(btn.dataset.index), 1);
+      renderModalBody();
+    });
+  });
+
+  discoverModalBody.querySelectorAll('.chip-add').forEach(chip => {
+    chip.addEventListener('click', () => {
+      pendingImport.categories.push(chip.dataset.cat);
+      renderModalBody();
+    });
+  });
+
+  document.getElementById('dmCustomAdd').addEventListener('click', addCustomCategory);
+  document.getElementById('dmCustomInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); addCustomCategory(); }
+  });
+  document.getElementById('dmSave').addEventListener('click', saveRecipe);
+  document.getElementById('dmCancel').addEventListener('click', closeModal);
+}
+
+function addCustomCategory() {
+  const input = document.getElementById('dmCustomInput');
+  const val = input.value.trim();
+  if (val && !pendingImport.categories.includes(val)) {
+    pendingImport.categories.push(val);
+    renderModalBody();
+  }
+}
+
+async function saveRecipe() {
+  const saveBtn = document.getElementById('dmSave');
+  const dmStatus = document.getElementById('dmStatus');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving…';
+
+  try {
+    const res = await fetch('/api/recipes/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipe: pendingImport.recipe, categories: pendingImport.categories }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to save recipe');
+
+    closeModal();
+    pendingImport.btn.textContent = '✓ Saved';
+    pendingImport.btn.classList.replace('btn-primary', 'btn-ghost');
+    pendingImport.statusEl.textContent = 'Added to your recipes';
+    pendingImport.statusEl.className = 'discover-import-status success';
+    pendingImport = null;
+  } catch (err) {
+    dmStatus.textContent = err.message;
+    dmStatus.className = 'status-message error';
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save Recipe';
+  }
+}
+
+function closeModal() {
+  discoverModal.style.display = 'none';
+  discoverModalBody.innerHTML = '';
+  if (pendingImport) {
+    pendingImport.btn.disabled = false;
+    pendingImport.btn.textContent = 'Import';
+    pendingImport = null;
+  }
+}
+
+discoverModalClose.addEventListener('click', closeModal);
+discoverModalBackdrop.addEventListener('click', closeModal);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// --- Search with SSE streaming ---
+discoverForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const query = discoverInput.value.trim();
+  if (!query) return;
+
+  discoverBtn.disabled = true;
+  setStatus('JeTeR is searching…', 'loading');
+  renderSkeletons(5);
+
+  try {
+    const res = await fetch('/api/discover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    });
+
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || 'Search failed');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let sseBuffer = '';
+    let recipesReceived = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      sseBuffer += decoder.decode(value, { stream: true });
+      const lines = sseBuffer.split('\n');
+      sseBuffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        try {
+          const data = JSON.parse(line.slice(6));
+          if (data.recipe) {
+            replaceNextSkeleton(data.recipe);
+            recipesReceived++;
+            if (recipesReceived === 1) setStatus(''); // Clear spinner after first result
+          } else if (data.error) {
+            setStatus(data.error, 'error');
+            discoverResults.querySelectorAll('.discover-skeleton').forEach(s => s.remove());
+          }
+        } catch { /* partial line, wait for more */ }
+      }
+    }
+
+    // Remove any unfilled skeletons if fewer than 5 recipes came back
+    discoverResults.querySelectorAll('.discover-skeleton').forEach(s => s.remove());
+    if (recipesReceived === 0) {
+      setStatus('No recipes found. Try a different search.', 'error');
+      discoverResults.style.display = 'none';
+    }
+  } catch (err) {
+    setStatus(err.message, 'error');
+    discoverResults.innerHTML = '';
+    discoverResults.style.display = 'none';
+  } finally {
+    discoverBtn.disabled = false;
+  }
+});

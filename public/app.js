@@ -134,10 +134,12 @@ function renderGrid() {
 
     card.innerHTML = `
       <input type="checkbox" class="card-checkbox" data-id="${recipe.id}" ${isChecked ? 'checked' : ''} title="Select for grocery list" />
-      ${recipe.thumbnail
-        ? `<img class="card-thumb" src="${escHtml(recipe.thumbnail)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="card-thumb-placeholder" style="display:none">&#127859;</div>`
-        : `<div class="card-thumb-placeholder">&#127859;</div>`
-      }
+      <div class="card-thumb-wrap">
+        ${recipe.thumbnail
+          ? `<img class="card-thumb" src="${escHtml(recipe.thumbnail)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="card-thumb-placeholder" style="display:none">&#127859;</div>`
+          : `<div class="card-thumb-placeholder">&#127859;</div>`
+        }
+      </div>
       <div class="card-body">
         <div class="card-title">${highlight(recipe.title, query)}</div>
         ${recipe.summary ? `<div class="card-summary">${highlight(recipe.summary, query)}</div>` : ''}

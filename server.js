@@ -2,8 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const path = require('path');
 const db = require('./db');
-const { fetchPageContent } = require('./scraper');
-const { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList } = require('./claude');
+const { fetchPageContent, fetchThumbnail } = require('./scraper');
+const { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming } = require('./claude');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -83,6 +83,10 @@ app.post('/api/meal-plans/suggest', async (req, res) => {
 
   try {
     const plan = await generateMealPlan(recipes, { mealCount, occasion, prepTime });
+    plan.meals = plan.meals.map(meal => ({
+      ...meal,
+      thumbnail: db.getRecipeById(meal.recipe_id)?.thumbnail || null,
+    }));
     res.json(plan);
   } catch (err) {
     console.error('Meal plan error:', err.message);
@@ -120,6 +124,42 @@ app.delete('/api/meal-plans/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// Lightweight og:image fetch for discover result cards
+app.get('/api/thumbnail', async (req, res) => {
+  const { url } = req.query;
+  if (!url) return res.status(400).json({ error: 'url is required' });
+  try {
+    const thumbnail = await fetchThumbnail(url);
+    res.json({ thumbnail });
+  } catch {
+    res.json({ thumbnail: null });
+  }
+});
+
+// Discover recipes — streams results via SSE as each recipe is found
+app.post('/api/discover', async (req, res) => {
+  const { query } = req.body;
+  if (!query || !query.trim()) return res.status(400).json({ error: 'A search query is required' });
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+  });
+
+  const send = (data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+
+  try {
+    await discoverRecipesStreaming(query.trim(), (recipe) => send({ recipe }));
+    send({ done: true });
+  } catch (err) {
+    console.error('Discover error:', err.message);
+    send({ error: err.message || 'Failed to discover recipes' });
+  } finally {
+    res.end();
+  }
+});
+
 // Generate grocery list for selected recipe IDs
 app.post('/api/grocery-list', async (req, res) => {
   const { ids } = req.body;
@@ -150,7 +190,7 @@ app.post('/api/grocery-list', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Recipe Manager running at http://localhost:${PORT}`);
+  console.log(`Just the Recipe running at http://localhost:${PORT}`);
   backfillCategories();
 });
 
