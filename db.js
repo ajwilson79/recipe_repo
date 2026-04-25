@@ -11,13 +11,25 @@ db.exec(`
     ingredients TEXT NOT NULL,
     instructions TEXT NOT NULL,
     thumbnail TEXT,
-    source_url TEXT,
+    source_url TEXT UNIQUE,
+    categories TEXT NOT NULL DEFAULT '[]',
+    servings INTEGER DEFAULT NULL,
+    nutrition TEXT DEFAULT NULL,
+    notes TEXT DEFAULT NULL,
+    cook_count INTEGER NOT NULL DEFAULT 0,
+    last_cooked DATETIME DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )
 `);
 
-// Idempotent migrations
-try { db.exec(`ALTER TABLE recipes ADD COLUMN categories TEXT NOT NULL DEFAULT '[]'`); } catch { /* exists */ }
+// Idempotent migrations for existing databases
+try { db.exec(`ALTER TABLE recipes ADD COLUMN categories TEXT NOT NULL DEFAULT '[]'`); } catch {}
+try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_recipes_source_url ON recipes (source_url) WHERE source_url IS NOT NULL`); } catch {}
+try { db.exec(`ALTER TABLE recipes ADD COLUMN servings INTEGER DEFAULT NULL`); } catch {}
+try { db.exec(`ALTER TABLE recipes ADD COLUMN nutrition TEXT DEFAULT NULL`); } catch {}
+try { db.exec(`ALTER TABLE recipes ADD COLUMN notes TEXT DEFAULT NULL`); } catch {}
+try { db.exec(`ALTER TABLE recipes ADD COLUMN cook_count INTEGER NOT NULL DEFAULT 0`); } catch {}
+try { db.exec(`ALTER TABLE recipes ADD COLUMN last_cooked DATETIME DEFAULT NULL`); } catch {}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS meal_plans (
@@ -39,6 +51,54 @@ const SORT_COLS = {
   za:     'title DESC',
 };
 
+// Prepared statements — compiled once at module load
+const stmts = {
+  getById: db.prepare('SELECT * FROM recipes WHERE id = ?'),
+  insert: db.prepare(
+    `INSERT INTO recipes (title, summary, ingredients, instructions, thumbnail, source_url, categories, servings, nutrition)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ),
+  updateRecipe: db.prepare(
+    `UPDATE recipes SET title=?, summary=?, ingredients=?, instructions=?, categories=?, servings=?, nutrition=?, notes=? WHERE id=?`
+  ),
+  updateCategories: db.prepare('UPDATE recipes SET categories = ? WHERE id = ?'),
+  updateThumbnail: db.prepare('UPDATE recipes SET thumbnail = ? WHERE id = ?'),
+  logCook: db.prepare(`UPDATE recipes SET cook_count=cook_count+1, last_cooked=CURRENT_TIMESTAMP WHERE id=?`),
+  deleteRecipe: db.prepare('DELETE FROM recipes WHERE id = ?'),
+  allCategories: db.prepare(
+    `SELECT DISTINCT j.value AS category
+     FROM recipes, json_each(recipes.categories) j
+     WHERE j.value != ''
+     ORDER BY j.value`
+  ),
+  needingCategories: db.prepare(
+    `SELECT id, title, summary, ingredients FROM recipes WHERE categories = '[]' OR categories IS NULL`
+  ),
+  getAllForExport: db.prepare(`SELECT * FROM recipes ORDER BY created_at DESC`),
+  insertMealPlan: db.prepare(
+    `INSERT INTO meal_plans (name, meal_count, occasion, prep_time, meals, notes) VALUES (?, ?, ?, ?, ?, ?)`
+  ),
+  allMealPlans: db.prepare(
+    `SELECT id, name, meal_count, occasion, prep_time, created_at FROM meal_plans ORDER BY created_at DESC`
+  ),
+  getMealPlanById: db.prepare(`SELECT * FROM meal_plans WHERE id = ?`),
+  deleteMealPlan: db.prepare(`DELETE FROM meal_plans WHERE id = ?`),
+};
+
+function escapeLike(str) {
+  return str.replace(/[%_\\]/g, '\\$&');
+}
+
+function parseRecipeRow(recipe) {
+  return {
+    ...recipe,
+    ingredients: JSON.parse(recipe.ingredients),
+    instructions: JSON.parse(recipe.instructions),
+    categories: JSON.parse(recipe.categories || '[]'),
+    nutrition: recipe.nutrition ? JSON.parse(recipe.nutrition) : null,
+  };
+}
+
 module.exports = {
   getAllRecipes({ query = '', sort = 'newest', category = '' } = {}) {
     const order = SORT_COLS[sort] || SORT_COLS.newest;
@@ -46,8 +106,8 @@ module.exports = {
     const params = [];
 
     if (query.trim()) {
-      const like = `%${query}%`;
-      conditions.push('(title LIKE ? OR summary LIKE ? OR ingredients LIKE ?)');
+      const like = `%${escapeLike(query)}%`;
+      conditions.push(`(title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR ingredients LIKE ? ESCAPE '\\')`);
       params.push(like, like, like);
     }
 
@@ -58,79 +118,93 @@ module.exports = {
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     return db.prepare(
-      `SELECT id, title, summary, thumbnail, source_url, created_at, categories FROM recipes ${where} ORDER BY ${order}`
+      `SELECT id, title, summary, thumbnail, source_url, created_at, categories, servings, cook_count, last_cooked FROM recipes ${where} ORDER BY ${order}`
     ).all(...params);
   },
 
   getRecipeById(id) {
-    const recipe = db.prepare('SELECT * FROM recipes WHERE id = ?').get(id);
+    const recipe = stmts.getById.get(id);
     if (!recipe) return null;
-    return {
-      ...recipe,
-      ingredients: JSON.parse(recipe.ingredients),
-      instructions: JSON.parse(recipe.instructions),
-      categories: JSON.parse(recipe.categories || '[]'),
-    };
+    return parseRecipeRow(recipe);
   },
 
-  insertRecipe({ title, summary, ingredients, instructions, thumbnail, source_url, categories = [] }) {
-    const stmt = db.prepare(
-      'INSERT INTO recipes (title, summary, ingredients, instructions, thumbnail, source_url, categories) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    const result = stmt.run(
+  getRecipeBySourceUrl(url) {
+    return db.prepare('SELECT id, title FROM recipes WHERE source_url = ?').get(url) || null;
+  },
+
+  insertRecipe({ title, summary, ingredients, instructions, thumbnail, source_url, categories = [], servings = null, nutrition = null }) {
+    const result = stmts.insert.run(
       title, summary,
       JSON.stringify(ingredients),
       JSON.stringify(instructions),
       thumbnail || null,
       source_url || null,
-      JSON.stringify(categories)
+      JSON.stringify(categories),
+      servings || null,
+      nutrition ? JSON.stringify(nutrition) : null
     );
     return result.lastInsertRowid;
   },
 
+  updateRecipe(id, { title, summary, ingredients, instructions, categories, servings, nutrition, notes }) {
+    stmts.updateRecipe.run(
+      title, summary,
+      JSON.stringify(ingredients),
+      JSON.stringify(instructions),
+      JSON.stringify(categories || []),
+      servings || null,
+      nutrition ? JSON.stringify(nutrition) : null,
+      notes || null,
+      id
+    );
+  },
+
   updateRecipeCategories(id, categories) {
-    db.prepare('UPDATE recipes SET categories = ? WHERE id = ?').run(JSON.stringify(categories), id);
+    stmts.updateCategories.run(JSON.stringify(categories), id);
+  },
+
+  updateThumbnail(id, thumbnail) {
+    stmts.updateThumbnail.run(thumbnail || null, id);
+  },
+
+  logCook(id) {
+    stmts.logCook.run(id);
   },
 
   deleteRecipe(id) {
-    return db.prepare('DELETE FROM recipes WHERE id = ?').run(id);
+    return stmts.deleteRecipe.run(id);
   },
 
   getAllCategories() {
-    return db.prepare(
-      `SELECT DISTINCT j.value AS category
-       FROM recipes, json_each(recipes.categories) j
-       WHERE j.value != ''
-       ORDER BY j.value`
-    ).all().map(r => r.category);
+    return stmts.allCategories.all().map(r => r.category);
   },
 
   getRecipesNeedingCategories() {
-    return db.prepare(
-      `SELECT id, title, summary, ingredients FROM recipes WHERE categories = '[]' OR categories IS NULL`
-    ).all();
+    return stmts.needingCategories.all();
+  },
+
+  getAllForExport() {
+    return stmts.getAllForExport.all().map(parseRecipeRow);
   },
 
   insertMealPlan({ name, meal_count, occasion, prep_time, meals, notes }) {
-    const result = db.prepare(
-      `INSERT INTO meal_plans (name, meal_count, occasion, prep_time, meals, notes) VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(name, meal_count, occasion || null, prep_time || null, JSON.stringify(meals), notes || null);
+    const result = stmts.insertMealPlan.run(
+      name, meal_count, occasion || null, prep_time || null, JSON.stringify(meals), notes || null
+    );
     return result.lastInsertRowid;
   },
 
   getAllMealPlans() {
-    return db.prepare(
-      `SELECT id, name, meal_count, occasion, prep_time, created_at FROM meal_plans ORDER BY created_at DESC`
-    ).all();
+    return stmts.allMealPlans.all();
   },
 
   getMealPlanById(id) {
-    const plan = db.prepare(`SELECT * FROM meal_plans WHERE id = ?`).get(id);
+    const plan = stmts.getMealPlanById.get(id);
     if (!plan) return null;
     return { ...plan, meals: JSON.parse(plan.meals) };
   },
 
   deleteMealPlan(id) {
-    return db.prepare(`DELETE FROM meal_plans WHERE id = ?`).run(id);
+    return stmts.deleteMealPlan.run(id);
   },
 };

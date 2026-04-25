@@ -1,20 +1,28 @@
 require('dotenv').config();
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const db = require('./db');
-const { fetchPageContent, fetchThumbnail } = require('./scraper');
-const { extractRecipe, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming } = require('./claude');
+const { fetchPageContent, fetchThumbnail, parseIngredient, decodeHtmlEntities } = require('./scraper');
+const axios = require('axios');
+const { extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages } = require('./claude');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Preview a recipe URL — scrapes and extracts but does NOT save
 app.post('/api/recipes/preview', async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  const existing = db.getRecipeBySourceUrl(url);
+  if (existing) {
+    return res.status(409).json({ error: `You already saved this recipe as "${existing.title}"`, existingId: existing.id });
+  }
 
   try {
     const { text, thumbnail, structuredRecipe } = await fetchPageContent(url);
@@ -32,6 +40,33 @@ app.post('/api/recipes/preview', async (req, res) => {
   } catch (err) {
     console.error('Preview error:', err.message);
     res.status(500).json({ error: err.message || 'Failed to fetch recipe' });
+  }
+});
+
+// Preview a recipe from an uploaded image — extracts but does NOT save
+app.post('/api/recipes/preview-image', async (req, res) => {
+  const { imageData, mediaType } = req.body;
+  if (!imageData || !mediaType) return res.status(400).json({ error: 'Image data is required' });
+
+  const SUPPORTED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  if (!SUPPORTED.includes(mediaType)) {
+    return res.status(400).json({ error: 'Unsupported image type. Use JPEG, PNG, WebP, or GIF.' });
+  }
+
+  try {
+    const recipeData = await extractRecipeFromImage(imageData, mediaType);
+
+    if (!recipeData.categories || recipeData.categories.length === 0) {
+      recipeData.categories = await suggestCategories(recipeData.title, recipeData.summary, recipeData.ingredients);
+    }
+
+    res.json({
+      recipe: { ...recipeData, source_url: null },
+      existingCategories: db.getAllCategories(),
+    });
+  } catch (err) {
+    console.error('Image preview error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to extract recipe from image' });
   }
 });
 
@@ -55,6 +90,25 @@ app.get('/api/recipes', (req, res) => {
   res.json(db.getAllRecipes({ query: q, sort, category }));
 });
 
+// Suggest recipes based on available ingredients — must be before /:id routes
+app.post('/api/recipes/suggest-from-ingredients', async (req, res) => {
+  const { ingredients } = req.body;
+  if (!Array.isArray(ingredients) || ingredients.length === 0) {
+    return res.status(400).json({ error: 'An ingredients list is required' });
+  }
+  const recipes = db.getAllRecipes();
+  if (recipes.length === 0) {
+    return res.status(400).json({ error: 'No saved recipes to match against. Import some recipes first!' });
+  }
+  try {
+    const result = await suggestFromIngredients(ingredients, recipes.slice(0, 80));
+    res.json(result);
+  } catch (err) {
+    console.error('Suggest error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to generate suggestions' });
+  }
+});
+
 // Get a single recipe
 app.get('/api/recipes/:id', (req, res) => {
   const recipe = db.getRecipeById(Number(req.params.id));
@@ -62,10 +116,120 @@ app.get('/api/recipes/:id', (req, res) => {
   res.json(recipe);
 });
 
+// Update a recipe (edit)
+app.put('/api/recipes/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.getRecipeById(id)) return res.status(404).json({ error: 'Recipe not found' });
+  const { title, summary, ingredients, instructions, categories, servings, nutrition, notes } = req.body;
+  // Ingredients may arrive as strings ("2 cups flour") or structured objects
+  const parsedIngredients = (Array.isArray(ingredients) ? ingredients : []).map(i =>
+    typeof i === 'string' ? parseIngredient(i) : i
+  );
+  db.updateRecipe(id, { title, summary, ingredients: parsedIngredients, instructions: instructions || [], categories, servings, nutrition, notes });
+  res.json({ recipe: db.getRecipeById(id) });
+});
+
+// Search Pixabay for food stock photos
+async function searchPixabay(title) {
+  const key = process.env.PIXABAY_API_KEY;
+  if (!key) return [];
+  const q = encodeURIComponent(title);
+  const { data } = await axios.get(
+    `https://pixabay.com/api/?key=${key}&q=${q}&image_type=photo&category=food&per_page=6&safesearch=true&min_width=400`,
+    { timeout: 8000 }
+  );
+  return (data.hits || []).map(h => h.webformatURL).filter(Boolean);
+}
+
+// Find candidate images for a recipe from both web and stock sources
+app.post('/api/recipes/:id/find-images', async (req, res) => {
+  const recipe = db.getRecipeById(Number(req.params.id));
+  if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+
+  const [webResult, stockResult] = await Promise.allSettled([
+    searchWebForImages(recipe.title),
+    searchPixabay(recipe.title),
+  ]);
+
+  const webImages = (webResult.status === 'fulfilled' ? webResult.value : [])
+    .map(url => ({ url, source: 'web' }));
+  const stockImages = (stockResult.status === 'fulfilled' ? stockResult.value : [])
+    .map(url => ({ url, source: 'stock' }));
+
+  const seen = new Set();
+  const images = [...webImages, ...stockImages].filter(({ url }) => {
+    if (!url || seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
+
+  res.json({ images });
+});
+
+// Save a chosen thumbnail URL to a recipe
+app.patch('/api/recipes/:id/thumbnail', (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.getRecipeById(id)) return res.status(404).json({ error: 'Recipe not found' });
+  db.updateThumbnail(id, req.body.thumbnail || null);
+  res.json(db.getRecipeById(id));
+});
+
+// Upload a photo from the user's device and use it as the thumbnail
+app.post('/api/recipes/:id/upload-thumbnail', (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.getRecipeById(id)) return res.status(404).json({ error: 'Recipe not found' });
+
+  const { imageData, mediaType } = req.body;
+  if (!imageData || !mediaType) return res.status(400).json({ error: 'Image data is required' });
+
+  const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+  const ext = EXT[mediaType];
+  if (!ext) return res.status(400).json({ error: 'Unsupported image type. Use JPEG, PNG, WebP, or GIF.' });
+
+  const uploadsDir = path.join(__dirname, 'public', 'uploads');
+  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+  const filename = `${crypto.randomUUID()}.${ext}`;
+  fs.writeFileSync(path.join(uploadsDir, filename), Buffer.from(imageData, 'base64'));
+
+  db.updateThumbnail(id, `/uploads/${filename}`);
+  res.json(db.getRecipeById(id));
+});
+
+// Estimate nutrition with Claude Haiku and save to the recipe
+app.post('/api/recipes/:id/estimate-nutrition', async (req, res) => {
+  const id = Number(req.params.id);
+  const recipe = db.getRecipeById(id);
+  if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+  try {
+    const nutrition = await estimateNutrition(recipe.ingredients, recipe.servings);
+    db.updateRecipe(id, { ...recipe, nutrition });
+    res.json(db.getRecipeById(id));
+  } catch (err) {
+    console.error('Nutrition estimate error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to estimate nutrition' });
+  }
+});
+
+// Log cooking a recipe
+app.post('/api/recipes/:id/cook', (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.getRecipeById(id)) return res.status(404).json({ error: 'Recipe not found' });
+  db.logCook(id);
+  res.json(db.getRecipeById(id));
+});
+
 // Delete a recipe
 app.delete('/api/recipes/:id', (req, res) => {
   db.deleteRecipe(Number(req.params.id));
   res.json({ ok: true });
+});
+
+// Export all recipes as JSON
+app.get('/api/export', (req, res) => {
+  const recipes = db.getAllForExport();
+  res.setHeader('Content-Disposition', 'attachment; filename="recipes.json"');
+  res.json(recipes);
 });
 
 // All unique categories across all recipes
@@ -78,8 +242,11 @@ app.post('/api/meal-plans/suggest', async (req, res) => {
   const { mealCount, occasion, prepTime } = req.body;
   if (!mealCount || mealCount < 1) return res.status(400).json({ error: 'mealCount is required' });
 
-  const recipes = db.getAllRecipes();
-  if (recipes.length === 0) return res.status(400).json({ error: 'No saved recipes to plan from. Import some recipes first!' });
+  const allRecipes = db.getAllRecipes();
+  if (allRecipes.length === 0) return res.status(400).json({ error: 'No saved recipes to plan from. Import some recipes first!' });
+
+  // Cap at 80 to avoid token limits with very large libraries; prefer newer saves
+  const recipes = allRecipes.slice(0, 80);
 
   try {
     const plan = await generateMealPlan(recipes, { mealCount, occasion, prepTime });
@@ -189,10 +356,53 @@ app.post('/api/grocery-list', async (req, res) => {
   }
 });
 
+// Catch-all error handler — ensures Express errors (payload too large, bad JSON, etc.)
+// always return JSON instead of Express's default HTML error page
+app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({ error: err.message || 'Server error' });
+});
+
 app.listen(PORT, () => {
   console.log(`Just the Recipe running at http://localhost:${PORT}`);
   backfillCategories();
+  cleanEntityText();
 });
+
+// Decode any HTML entities that slipped through into stored recipe text
+function cleanEntityText() {
+  const ENTITY_RE = /&[a-z]+;|&#\d+;|&#x[0-9a-f]+;/i;
+
+  function cleanIngredient(ing) {
+    return {
+      ...ing,
+      quantity: decodeHtmlEntities(ing.quantity),
+      unit: decodeHtmlEntities(ing.unit),
+      name: decodeHtmlEntities(ing.name),
+    };
+  }
+
+  const recipes = db.getAllForExport();
+  let cleaned = 0;
+
+  for (const r of recipes) {
+    const fields = [r.title, r.summary, r.notes, ...r.instructions,
+      ...r.ingredients.map(i => [i.quantity, i.unit, i.name]).flat()];
+    if (!fields.some(f => f && ENTITY_RE.test(f))) continue;
+
+    db.updateRecipe(r.id, {
+      ...r,
+      title: decodeHtmlEntities(r.title),
+      summary: decodeHtmlEntities(r.summary),
+      notes: decodeHtmlEntities(r.notes),
+      instructions: r.instructions.map(decodeHtmlEntities),
+      ingredients: r.ingredients.map(cleanIngredient),
+    });
+    cleaned++;
+  }
+
+  if (cleaned > 0) console.log(`Cleaned HTML entities in ${cleaned} recipe(s).`);
+}
 
 // Silently assign categories to any recipes that were saved before this feature
 async function backfillCategories() {

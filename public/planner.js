@@ -1,5 +1,6 @@
 // State
 let generatedPlan = null;
+let activeMode = 'plan'; // 'plan' | 'ingredients'
 
 // DOM refs
 const plannerForm = document.getElementById('plannerForm');
@@ -28,6 +29,14 @@ const saveStatus = document.getElementById('saveStatus');
 const savedPlansSection = document.getElementById('savedPlansSection');
 const noSavedPlans = document.getElementById('noSavedPlans');
 const savedPlansGrid = document.getElementById('savedPlansGrid');
+const tabMealPlan = document.getElementById('tabMealPlan');
+const tabWhatCanIMake = document.getElementById('tabWhatCanIMake');
+const ingredientModePanel = document.getElementById('ingredientModePanel');
+const ingredientInput = document.getElementById('ingredientInput');
+const ingredientSearchBtn = document.getElementById('ingredientSearchBtn');
+const ingredientStatus = document.getElementById('ingredientStatus');
+const ingredientResults = document.getElementById('ingredientResults');
+const ingredientMatchCards = document.getElementById('ingredientMatchCards');
 
 // --- Helpers ---
 async function api(method, path, body) {
@@ -389,6 +398,104 @@ function closeGroceryModal() {
 groceryModalClose.addEventListener('click', closeGroceryModal);
 groceryModalBackdrop.addEventListener('click', closeGroceryModal);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeGroceryModal(); closeRecipeModal(); } });
+
+// --- Mode toggle ---
+function setMode(mode) {
+  activeMode = mode;
+  const isPlan = mode === 'plan';
+
+  tabMealPlan.classList.toggle('planner-mode-tab-active', isPlan);
+  tabMealPlan.setAttribute('aria-selected', String(isPlan));
+  tabWhatCanIMake.classList.toggle('planner-mode-tab-active', !isPlan);
+  tabWhatCanIMake.setAttribute('aria-selected', String(!isPlan));
+
+  plannerForm.style.display = isPlan ? '' : 'none';
+  planResults.style.display = isPlan && generatedPlan ? '' : 'none';
+  ingredientModePanel.style.display = isPlan ? 'none' : '';
+  ingredientResults.style.display = 'none';
+}
+
+tabMealPlan.addEventListener('click', () => setMode('plan'));
+tabWhatCanIMake.addEventListener('click', () => setMode('ingredients'));
+
+// --- What Can I Make ---
+ingredientSearchBtn.addEventListener('click', async () => {
+  const raw = ingredientInput.value.trim();
+  if (!raw) return;
+
+  const ingredients = raw
+    .split(/[\n,]+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (ingredients.length === 0) return;
+
+  ingredientSearchBtn.disabled = true;
+  ingredientStatus.className = 'status-message loading';
+  ingredientStatus.innerHTML = '<span class="spinner"></span>JeTeR is checking your pantry…';
+  ingredientResults.style.display = 'none';
+
+  try {
+    const result = await api('POST', '/api/recipes/suggest-from-ingredients', { ingredients });
+    ingredientStatus.className = 'status-message';
+    ingredientStatus.innerHTML = '';
+    renderIngredientMatches(result.matches || []);
+  } catch (err) {
+    ingredientStatus.className = 'status-message error';
+    ingredientStatus.textContent = err.message;
+  } finally {
+    ingredientSearchBtn.disabled = false;
+  }
+});
+
+function renderIngredientMatches(matches) {
+  if (matches.length === 0) {
+    ingredientMatchCards.innerHTML = '<p style="color:var(--text-muted);padding:1rem 0">No matching recipes found. Try adding more ingredients or import more recipes.</p>';
+    ingredientResults.style.display = 'block';
+    return;
+  }
+
+  const canMake = matches.filter(m => m.can_make);
+  const canAlmost = matches.filter(m => !m.can_make);
+
+  let html = '';
+
+  if (canMake.length) {
+    html += `<div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--primary);margin-bottom:0.5rem">Ready to cook (${canMake.length})</div>`;
+    html += canMake.map(m => buildMatchCard(m)).join('');
+  }
+
+  if (canAlmost.length) {
+    const label = canMake.length ? 'Almost there' : 'Mostly there — missing a few things';
+    html += `<div style="${canMake.length ? 'margin-top:1rem;' : ''}font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--text-muted);margin-bottom:0.5rem">${label} (${canAlmost.length})</div>`;
+    html += canAlmost.map(m => buildMatchCard(m)).join('');
+  }
+
+  ingredientMatchCards.innerHTML = html;
+  ingredientResults.style.display = 'block';
+
+  ingredientMatchCards.querySelectorAll('.ingredient-match-title-btn').forEach(btn => {
+    btn.addEventListener('click', () => openRecipeModal(Number(btn.dataset.recipeId)));
+  });
+}
+
+function buildMatchCard(m) {
+  const statusIcon = m.can_make ? '✓' : '~';
+  const missingHTML = m.missing && m.missing.length
+    ? `<div class="ingredient-match-missing">${m.missing.map(i => `<span class="missing-tag">${escHtml(i)}</span>`).join('')}</div>`
+    : '';
+  return `
+    <div class="ingredient-match-card${m.can_make ? ' can-make' : ''}">
+      <div class="ingredient-match-status">${statusIcon}</div>
+      <div class="ingredient-match-body">
+        <div class="ingredient-match-title">
+          <button class="ingredient-match-title-btn" data-recipe-id="${m.recipe_id}" style="background:none;border:none;padding:0;font:inherit;font-weight:700;cursor:pointer;color:var(--text);text-align:left;transition:color 0.15s">${escHtml(m.recipe_title)}</button>
+        </div>
+        <div class="ingredient-match-note">${escHtml(m.note)}</div>
+        ${missingHTML}
+      </div>
+    </div>`;
+}
 
 // --- Init ---
 loadSavedPlans();

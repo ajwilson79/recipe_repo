@@ -157,8 +157,13 @@ function renderModalBody() {
   const { recipe, categories, existingCategories } = pendingImport;
 
   const thumbHtml = recipe.thumbnail
-    ? `<img src="${escHtml(recipe.thumbnail)}" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-bottom:1rem;" />`
+    ? `<img src="${escHtml(recipe.thumbnail)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:8px;margin-bottom:1rem;" />`
     : '';
+
+  const ingredientRows = (recipe.ingredients || []).map(ing => {
+    const qty = [ing.quantity, ing.unit].filter(Boolean).join(' ');
+    return `<li><span class="review-ing-qty">${escHtml(qty)}</span><span>${escHtml(ing.name)}</span></li>`;
+  }).join('');
 
   const selectedChips = categories.map((cat, i) =>
     `<span class="chip chip-selected">${escHtml(cat)}<button class="chip-remove" data-index="${i}" title="Remove">×</button></span>`
@@ -171,14 +176,37 @@ function renderModalBody() {
 
   discoverModalBody.innerHTML = `
     ${thumbHtml}
-    <div class="review-title" style="font-size:1.1rem;font-weight:700;margin-bottom:1rem;">${escHtml(recipe.title)}</div>
-    <div class="review-label">Categories <span class="review-hint">— click to remove</span></div>
-    <div id="dmChips" class="chip-group" style="margin-bottom:0.75rem;">${selectedChips || '<span style="color:var(--text-muted);font-size:0.85rem;">No categories yet</span>'}</div>
-    ${addableChips ? `<div class="review-existing-label">Add from existing:</div><div id="dmExisting" class="chip-group chip-group-sm" style="margin-bottom:0.75rem;">${addableChips}</div>` : ''}
-    <div class="review-custom-row" style="margin-bottom:1rem;">
-      <input id="dmCustomInput" type="text" class="custom-cat-input" placeholder="New category…" />
-      <button id="dmCustomAdd" class="btn btn-ghost btn-sm">Add</button>
+    <div class="review-header">
+      <div class="review-meta" style="flex:1">
+        <div class="review-label">Title <span class="review-hint">— edit if needed</span></div>
+        <input id="dmTitle" class="review-title-input" type="text" value="${escHtml(recipe.title)}" />
+      </div>
     </div>
+
+    <div class="review-section">
+      <div class="review-label">Summary <span class="review-hint">— edit if needed</span></div>
+      <textarea id="dmSummary" class="review-summary-input" rows="3">${escHtml(recipe.summary || '')}</textarea>
+    </div>
+
+    <details class="review-section">
+      <summary class="review-toggle">Ingredients <span class="review-hint">— expand to check</span></summary>
+      <ul class="review-ingredients-list">${ingredientRows || '<li style="padding:0.4rem 0.75rem;color:var(--text-muted);font-size:0.83rem;">No ingredients extracted yet</li>'}</ul>
+    </details>
+
+    <div class="review-section">
+      <div class="review-label">Categories <span class="review-hint">— click to remove</span></div>
+      <div id="dmChips" class="chip-group">${selectedChips || '<span style="color:var(--text-muted);font-size:0.85rem;">No categories yet</span>'}</div>
+      ${addableChips ? `
+        <div class="review-add-row">
+          <div class="review-existing-label">Add from existing:</div>
+          <div id="dmExisting" class="chip-group chip-group-sm">${addableChips}</div>
+        </div>` : ''}
+      <div class="review-custom-row">
+        <input id="dmCustomInput" type="text" class="custom-cat-input" placeholder="New category…" />
+        <button id="dmCustomAdd" class="btn btn-ghost btn-sm">Add</button>
+      </div>
+    </div>
+
     <div class="review-actions">
       <button id="dmSave" class="btn btn-primary">Save Recipe</button>
       <button id="dmCancel" class="btn btn-ghost">Cancel</button>
@@ -218,6 +246,12 @@ function addCustomCategory() {
 }
 
 async function saveRecipe() {
+  // Apply any title/summary edits before saving
+  const titleVal = document.getElementById('dmTitle')?.value.trim();
+  const summaryVal = document.getElementById('dmSummary')?.value.trim();
+  if (titleVal) pendingImport.recipe.title = titleVal;
+  if (summaryVal !== undefined) pendingImport.recipe.summary = summaryVal;
+
   const saveBtn = document.getElementById('dmSave');
   const dmStatus = document.getElementById('dmStatus');
   saveBtn.disabled = true;

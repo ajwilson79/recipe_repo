@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node *)",
+      "Bash(curl -s http://localhost:3000/api/recipes)",
+      "Bash(curl -s http://localhost:3000/api/recipes/2)",
+      "PowerShell(Invoke-RestMethod -Method DELETE -Uri http://localhost:3000/api/recipes/2)",
+      "PowerShell(\"Deleted\")",
+      "Bash(pkill -f \"node server.js\")",
+      "Bash(sleep 60 cat '/proc/$BGPID/status')",
+      "PowerShell(Stop-Process *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}

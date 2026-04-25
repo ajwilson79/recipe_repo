@@ -30,6 +30,12 @@
 
   <main>
     <div class="planner-wrap">
+      <!-- Mode toggle -->
+      <div class="planner-mode-tabs" role="tablist">
+        <button class="planner-mode-tab planner-mode-tab-active" id="tabMealPlan" role="tab" aria-selected="true">✦ Generate Meal Plan</button>
+        <button class="planner-mode-tab" id="tabWhatCanIMake" role="tab" aria-selected="false">🥬 What Can I Make?</button>
+      </div>
+
       <!-- Planner form -->
       <form class="planner-form" id="plannerForm">
 
@@ -88,6 +94,21 @@
           </div>
           <div id="saveStatus" class="status-message" style="margin-top:0.5rem"></div>
         </div>
+      </div>
+
+      <!-- What Can I Make panel -->
+      <div id="ingredientModePanel" class="ingredient-mode-panel" style="display:none">
+        <label class="ingredient-mode-label" for="ingredientInput">What ingredients do you have?</label>
+        <p class="ingredient-mode-hint">Enter ingredients separated by commas or one per line. JeTeR will find the best matches from your saved recipes.</p>
+        <textarea class="ingredient-mode-input" id="ingredientInput" rows="4" placeholder="e.g. chicken breast, garlic, olive oil, lemon, rosemary…"></textarea>
+        <button type="button" class="btn btn-primary" id="ingredientSearchBtn">Find Matching Recipes</button>
+        <div id="ingredientStatus" class="status-message" style="margin-top:0.75rem"></div>
+      </div>
+
+      <!-- Ingredient match results -->
+      <div id="ingredientResults" class="ingredient-results" style="display:none">
+        <div class="ingredient-results-heading">Matching Recipes</div>
+        <div id="ingredientMatchCards"></div>
       </div>
 
       <!-- Saved plans -->

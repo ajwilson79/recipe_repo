@@ -13,6 +13,7 @@
       <div class="header-actions">
         <a href="/discover.html" class="btn btn-ghost">Discover</a>
         <a href="/planner.html" class="btn btn-ghost">Help Me Plan</a>
+        <a href="/api/export" download="recipes.json" class="btn btn-ghost" id="exportBtn">Export</a>
         <button id="clearSelectionBtn" class="btn btn-ghost" disabled>Clear</button>
         <button id="groceryBtn" class="btn btn-secondary" disabled>Generate Grocery List (<span id="selectedCount">0</span>)</button>
       </div>
@@ -33,6 +34,11 @@
         <input type="url" id="urlInput" placeholder="Paste a recipe URL and press Import..." required />
         <button type="submit" class="btn btn-primary" id="importBtn">Import</button>
       </form>
+      <div class="import-alt">
+        <span class="import-alt-sep">or</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="photoImportBtn">&#128247; Upload recipe photo</button>
+        <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" />
+      </div>
       <div id="importStatus" class="status-message"></div>
 
       <!-- Review panel (shown after preview loads) -->
@@ -40,19 +46,34 @@
         <div class="review-header">
           <img id="reviewThumb" class="review-thumb" src="" alt="" style="display:none" />
           <div class="review-meta">
-            <div id="reviewTitle" class="review-title"></div>
-            <div class="review-label">Categories <span class="review-hint">— click to remove</span></div>
-            <div id="reviewChips" class="chip-group"></div>
-            <div class="review-add-row">
-              <div class="review-existing-label">Add from existing:</div>
-              <div id="reviewExisting" class="chip-group chip-group-sm"></div>
-            </div>
-            <div class="review-custom-row">
-              <input id="reviewCustomInput" type="text" class="custom-cat-input" placeholder="New category…" />
-              <button id="reviewCustomAdd" class="btn btn-ghost btn-sm">Add</button>
-            </div>
+            <div class="review-label">Title <span class="review-hint">— edit if needed</span></div>
+            <input id="reviewTitle" class="review-title-input" type="text" />
           </div>
         </div>
+
+        <div class="review-section">
+          <div class="review-label">Summary <span class="review-hint">— edit if needed</span></div>
+          <textarea id="reviewSummary" class="review-summary-input" rows="3"></textarea>
+        </div>
+
+        <details class="review-section">
+          <summary class="review-toggle">Ingredients <span class="review-hint">— expand to check</span></summary>
+          <ul id="reviewIngredients" class="review-ingredients-list"></ul>
+        </details>
+
+        <div class="review-section">
+          <div class="review-label">Categories <span class="review-hint">— click to remove</span></div>
+          <div id="reviewChips" class="chip-group"></div>
+          <div class="review-add-row">
+            <div class="review-existing-label">Add from existing:</div>
+            <div id="reviewExisting" class="chip-group chip-group-sm"></div>
+          </div>
+          <div class="review-custom-row">
+            <input id="reviewCustomInput" type="text" class="custom-cat-input" placeholder="New category…" />
+            <button id="reviewCustomAdd" class="btn btn-ghost btn-sm">Add</button>
+          </div>
+        </div>
+
         <div class="review-actions">
           <button id="reviewSave" class="btn btn-primary">Save Recipe</button>
           <button id="reviewCancel" class="btn btn-ghost">Cancel</button>

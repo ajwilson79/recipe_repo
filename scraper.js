@@ -16,7 +16,46 @@ const UNITS = new Set([
   'piece','pieces','sprig','sprigs','inch','inches',
 ]);
 
-const QUANTITY_RE = /^([\d\s\u00BC-\u00BE\u2150-\u215E\/\-\.]+)/;
+const QUANTITY_RE = /^([\d\s¼-¾⅐-⅞\/\-\.]+)/;
+
+function decodeHtmlEntities(str) {
+  if (!str) return str;
+  return str
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&ldquo;/g, '“')
+    .replace(/&rdquo;/g, '”')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&hellip;/g, '…')
+    .replace(/&frac12;/g, '½')
+    .replace(/&frac14;/g, '¼')
+    .replace(/&frac34;/g, '¾')
+    .replace(/&deg;/g, '°')
+    .replace(/&reg;/g, '®')
+    .replace(/&trade;/g, '™')
+    .replace(/&copy;/g, '©')
+    .replace(/&bull;/g, '•')
+    .replace(/&middot;/g, '·')
+    .replace(/&eacute;/g, 'é')
+    .replace(/&egrave;/g, 'è')
+    .replace(/&ecirc;/g, 'ê')
+    .replace(/&agrave;/g, 'à')
+    .replace(/&aacute;/g, 'á')
+    .replace(/&oacute;/g, 'ó')
+    .replace(/&uacute;/g, 'ú')
+    .replace(/&iacute;/g, 'í')
+    .replace(/&ntilde;/g, 'ñ')
+    .replace(/&ccedil;/g, 'ç');
+}
 
 function parseIngredient(str) {
   const s = str.trim();
@@ -53,11 +92,37 @@ function extractJsonLdRecipe($) {
   if (!candidates.length) return null;
   const schema = candidates[0];
 
+  // Parse servings from recipeYield ("4 servings", "4", ["4"])
+  let servings = null;
+  const yieldRaw = Array.isArray(schema.recipeYield) ? schema.recipeYield[0] : schema.recipeYield;
+  if (yieldRaw != null) {
+    const m = String(yieldRaw).match(/\d+/);
+    if (m) servings = parseInt(m[0], 10);
+  }
+
+  // Parse nutrition from schema NutritionInformation
+  let nutrition = null;
+  if (schema.nutrition) {
+    const n = schema.nutrition;
+    const candidate = {
+      calories: n.calories || null,
+      protein: n.proteinContent || null,
+      carbs: n.carbohydrateContent || null,
+      fat: n.fatContent || null,
+      fiber: n.fiberContent || null,
+      sugar: n.sugarContent || null,
+      sodium: n.sodiumContent || null,
+    };
+    if (Object.values(candidate).some(Boolean)) nutrition = candidate;
+  }
+
   return {
-    title: schema.name || '',
-    summary: schema.description || '',
-    ingredients: (schema.recipeIngredient || []).map(parseIngredient),
-    instructions: (schema.recipeInstructions || []).map(extractInstructionText).filter(Boolean),
+    title: decodeHtmlEntities(schema.name || ''),
+    summary: decodeHtmlEntities(schema.description || ''),
+    servings,
+    nutrition,
+    ingredients: (schema.recipeIngredient || []).map(s => parseIngredient(decodeHtmlEntities(s))),
+    instructions: (schema.recipeInstructions || []).map(extractInstructionText).map(decodeHtmlEntities).filter(Boolean),
   };
 }
 
@@ -77,6 +142,40 @@ async function fetchThumbnail(url) {
   return $('meta[property="og:image"]').attr('content') ||
     $('meta[name="twitter:image"]').attr('content') ||
     null;
+}
+
+// Singleton Puppeteer browser — launched on first use, reused across requests
+let _browser = null;
+
+async function getBrowser() {
+  if (!_browser) {
+    _browser = await puppeteer.launch({
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    // Clean up on process exit so the browser doesn't become an orphan
+    process.once('exit', () => { try { _browser.close(); } catch {} });
+    process.once('SIGINT', () => { try { _browser.close(); } catch {} process.exit(0); });
+    process.once('SIGTERM', () => { try { _browser.close(); } catch {} process.exit(0); });
+  }
+  return _browser;
+}
+
+async function fetchWithPuppeteer(url) {
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    await page.setUserAgent(AXIOS_HEADERS['User-Agent']);
+    await page.setRequestInterception(true);
+    page.on('request', req => {
+      if (['image', 'media', 'font', 'stylesheet'].includes(req.resourceType())) req.abort();
+      else req.continue();
+    });
+    await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 });
+    return await page.content();
+  } finally {
+    await page.close();
+  }
 }
 
 async function fetchPageContent(url) {
@@ -102,35 +201,19 @@ async function fetchPageContent(url) {
   }
 
   // Puppeteer fallback for JS-rendered pages or blocked requests
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const html = await fetchWithPuppeteer(url);
+  const { $, thumbnail, structuredRecipe } = parsePage(html);
 
-  try {
-    const page = await browser.newPage();
-    await page.setUserAgent(AXIOS_HEADERS['User-Agent']);
-    await page.setRequestInterception(true);
-    page.on('request', req => {
-      if (['image', 'media', 'font', 'stylesheet'].includes(req.resourceType())) req.abort();
-      else req.continue();
-    });
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-
-    const html = await page.content();
-    const { $, thumbnail, structuredRecipe } = parsePage(html);
-
-    if (structuredRecipe) return { text: null, thumbnail, structuredRecipe };
-
-    $('script, style, nav, footer, header, iframe, .ad, .ads, .advertisement, .social-share, .comments').remove();
-    const mainEl = $('article, main, [class*="recipe"], [class*="content"]').first();
-    const textContent = (mainEl.length ? mainEl : $('body')).text().replace(/\s+/g, ' ').trim();
-    const truncated = textContent.length > 8000 ? textContent.slice(0, 8000) + '...' : textContent;
-
-    return { text: truncated, thumbnail, structuredRecipe: null };
-  } finally {
-    await browser.close();
+  if (structuredRecipe && structuredRecipe.ingredients.length > 0) {
+    return { text: null, thumbnail, structuredRecipe };
   }
+
+  $('script, style, nav, footer, header, iframe, .ad, .ads, .advertisement, .social-share, .comments').remove();
+  const mainEl = $('article, main, [class*="recipe"], [class*="content"]').first();
+  const textContent = (mainEl.length ? mainEl : $('body')).text().replace(/\s+/g, ' ').trim();
+  const truncated = textContent.length > 8000 ? textContent.slice(0, 8000) + '...' : textContent;
+
+  return { text: truncated, thumbnail, structuredRecipe: null };
 }
 
-module.exports = { fetchPageContent, fetchThumbnail };
+module.exports = { fetchPageContent, fetchThumbnail, parseIngredient, decodeHtmlEntities };
