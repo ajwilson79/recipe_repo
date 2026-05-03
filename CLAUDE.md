@@ -11,8 +11,7 @@ npm start            # Run server at http://localhost:3000
 
 ```bash
 # Docker — build, push, and trigger Unraid update
-docker build -t awilson79/recipe-app:latest .
-docker push awilson79/recipe-app:latest
+npm run deploy          # runs deploy.sh
 # Then in Unraid Docker tab: click container → Force Update
 ```
 
