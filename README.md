@@ -45,11 +45,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 # Log in to Docker Hub (one-time)
 docker login
 
-# Build the image — replace YOUR_USERNAME with your Docker Hub username
-docker build -t YOUR_USERNAME/recipe-app:latest .
-
-# Push to Docker Hub
-docker push YOUR_USERNAME/recipe-app:latest
+# Build and push in one step
+npm run deploy
 ```
 
 The first build takes 3–5 minutes (downloads Node.js, installs Chrome, compiles the SQLite module).
@@ -133,8 +130,7 @@ scp recipes.db root@tower:/mnt/user/appdata/recipe-app/recipes.db
 #### 4. Updating after code changes
 
 ```bash
-docker build -t YOUR_USERNAME/recipe-app:latest .
-docker push YOUR_USERNAME/recipe-app:latest
+npm run deploy
 ```
 
 Then in Unraid: click the recipe-app container icon → **Force Update**.
