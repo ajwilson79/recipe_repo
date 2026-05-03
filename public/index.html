@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Just the Recipe</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -12,10 +12,8 @@
       <h1><a href="/" style="color:inherit;text-decoration:none;">Just the Recipe</a></h1>
       <div class="header-actions">
         <a href="/discover.html" class="btn btn-ghost">Discover</a>
-        <a href="/planner.html" class="btn btn-ghost">Help Me Plan</a>
+        <a href="/planner.html" class="btn btn-ghost">Planner</a>
         <a href="/api/export" download="recipes.json" class="btn btn-ghost" id="exportBtn">Export</a>
-        <button id="clearSelectionBtn" class="btn btn-ghost" disabled>Clear</button>
-        <button id="groceryBtn" class="btn btn-secondary" disabled>Generate Grocery List (<span id="selectedCount">0</span>)</button>
       </div>
     </div>
   </header>
@@ -99,12 +97,19 @@
     <!-- Category filter chips -->
     <div id="categoryFilter" class="category-filter"></div>
 
+    <p id="selectionHint" class="selection-hint" style="display:none">
+      <input type="checkbox" disabled style="opacity:0.5;pointer-events:none;width:13px;height:13px;" />
+      Check recipes to build a grocery list
+    </p>
+
     <div id="searchMeta" class="search-meta" style="display:none"></div>
 
     <!-- Recipe grid -->
     <section id="recipeGrid" class="recipe-grid"></section>
     <div id="emptyState" class="empty-state" style="display:none">
-      <p>No recipes yet. Paste a URL above to import your first recipe.</p>
+      <div class="empty-state-icon">✦</div>
+      <h3 class="empty-state-heading">Your collection starts here</h3>
+      <p class="empty-state-body">Paste any recipe URL above to import your first recipe,<br>or upload a photo of a handwritten card.</p>
     </div>
     <div id="noResults" class="empty-state" style="display:none">
       <p>No recipes match your search.</p>
@@ -126,6 +131,14 @@
     <div class="modal-content modal-wide">
       <button class="modal-close" id="groceryModalClose" aria-label="Close">&times;</button>
       <div id="groceryModalBody"></div>
+    </div>
+  </div>
+
+  <div id="selectionBar" class="selection-bar">
+    <span class="selection-bar-count"><span id="selectedCount">0</span> selected</span>
+    <div class="selection-bar-actions">
+      <button id="clearSelectionBtn" class="btn btn-ghost btn-sm" disabled>Clear</button>
+      <button id="groceryBtn" class="btn btn-primary" disabled>🛒 Grocery List</button>
     </div>
   </div>
 

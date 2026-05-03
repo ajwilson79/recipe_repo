@@ -6,6 +6,7 @@ let pendingRecipe = null;
 let pendingCategories = [];
 let currentRecipe = null;   // full recipe currently open in modal
 let currentServings = null; // user-adjusted serving count
+let lastGroceryData = null; // last generated grocery list, used for sharing
 
 // DOM refs
 const importForm = document.getElementById('importForm');
@@ -36,6 +37,7 @@ const clearSelectionBtn = document.getElementById('clearSelectionBtn');
 const selectedCount = document.getElementById('selectedCount');
 const photoImportBtn = document.getElementById('photoImportBtn');
 const photoInput = document.getElementById('photoInput');
+const selectionHint = document.getElementById('selectionHint');
 const modal = document.getElementById('modal');
 const modalBody = document.getElementById('modalBody');
 const modalClose = document.getElementById('modalClose');
@@ -188,18 +190,16 @@ function renderGrid() {
           ? `<img class="card-thumb" src="${escHtml(recipe.thumbnail)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="card-thumb-placeholder" style="display:none">&#127859;</div>`
           : `<div class="card-thumb-placeholder">&#127859;</div>`}
       </div>
+      <button class="card-delete-hover" data-id="${recipe.id}" title="Delete recipe" aria-label="Delete recipe">✕</button>
       <div class="card-body">
         <div class="card-title">${highlight(recipe.title, query)}</div>
         ${recipe.summary ? `<div class="card-summary">${highlight(recipe.summary, query)}</div>` : ''}
         ${catChips ? `<div class="card-categories">${catChips}</div>` : ''}
       </div>
-      <div class="card-actions">
-        <button class="delete-btn" data-id="${recipe.id}" title="Delete recipe">Delete</button>
-      </div>
     `;
 
     card.addEventListener('click', (e) => {
-      if (e.target.classList.contains('card-checkbox') || e.target.classList.contains('delete-btn') || e.target.classList.contains('card-category-chip')) return;
+      if (e.target.classList.contains('card-checkbox') || e.target.classList.contains('card-delete-hover') || e.target.classList.contains('card-category-chip')) return;
       openRecipeModal(recipe.id);
     });
 
@@ -216,9 +216,12 @@ function renderGrid() {
 }
 
 function updateGroceryBtn() {
+  const any = selectedIds.size > 0;
   selectedCount.textContent = selectedIds.size;
-  groceryBtn.disabled = selectedIds.size === 0;
-  clearSelectionBtn.disabled = selectedIds.size === 0;
+  groceryBtn.disabled = !any;
+  clearSelectionBtn.disabled = !any;
+  document.getElementById('selectionBar').classList.toggle('visible', any);
+  selectionHint.style.display = (!any && recipes.length > 0) ? '' : 'none';
 }
 
 clearSelectionBtn.addEventListener('click', () => {
@@ -437,7 +440,7 @@ recipeGrid.addEventListener('change', (e) => {
 });
 
 recipeGrid.addEventListener('click', async (e) => {
-  if (!e.target.classList.contains('delete-btn')) return;
+  if (!e.target.classList.contains('card-delete-hover')) return;
   const id = Number(e.target.dataset.id);
   if (!confirm('Delete this recipe?')) return;
   try {
@@ -555,10 +558,16 @@ function buildRecipeDetailHTML(r, displayServings) {
       ${summary}
       ${servingScaler}
       ${nutritionStrip}
-      <h3>Ingredients</h3>
-      <ul class="ingredients-list" id="ingredientsList">${ingredients}</ul>
-      <h3>Instructions</h3>
-      <ol class="instructions-list">${instructions}</ol>
+      <div class="recipe-body-columns">
+        <div class="recipe-col-ingredients">
+          <h3>Ingredients</h3>
+          <ul class="ingredients-list" id="ingredientsList">${ingredients}</ul>
+        </div>
+        <div class="recipe-col-instructions">
+          <h3>Instructions</h3>
+          <ol class="instructions-list">${instructions}</ol>
+        </div>
+      </div>
       ${cookLogHTML}
       ${notesHTML}
     </div>`;
@@ -957,11 +966,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMod
 // --- Grocery list ---
 groceryBtn.addEventListener('click', async () => {
   if (selectedIds.size === 0) return;
-  groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> Generating grocery list with Claude…</div>';
+  groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> Generating grocery list with JeTeR…</div>';
   groceryModal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   try {
     const result = await api('POST', '/api/grocery-list', { ids: [...selectedIds] });
+    lastGroceryData = result;
     groceryModalBody.innerHTML = buildGroceryHTML(result);
   } catch (err) {
     groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
@@ -973,16 +983,53 @@ function buildGroceryHTML(data) {
   const categoriesHTML = data.categories.map(cat => `
     <div class="grocery-category">
       <h3>${escHtml(cat.name)}</h3>
-      <ul>${cat.items.map(item => `<li>${escHtml(item)}</li>`).join('')}</ul>
+      <ul>${cat.items.map(item => `
+        <li class="grocery-item">
+          <label class="grocery-toggle">
+            <input type="checkbox" />
+            <span class="grocery-slider"></span>
+          </label>
+          <span class="grocery-item-text">${escHtml(item)}</span>
+        </li>`).join('')}</ul>
     </div>`).join('');
+  const shareBtn = navigator.share
+    ? `<button class="btn btn-ghost" id="groceryShareBtn">&#128228; Share List</button>`
+    : '';
   return `
     <div class="grocery-header">
       <h2>Grocery List</h2>
       <p>Recipes: ${selectedTitles}</p>
     </div>
-    <button class="btn btn-ghost grocery-print-btn" onclick="window.print()">Print List</button>
+    <div class="grocery-actions">
+      <button class="btn btn-ghost grocery-print-btn" onclick="window.print()">Print List</button>
+      ${shareBtn}
+    </div>
     <div class="grocery-columns">${categoriesHTML}</div>`;
 }
+
+function buildShareText(data) {
+  const titles = recipes.filter(r => selectedIds.has(r.id)).map(r => r.title).join(', ');
+  const body = data.categories
+    .map(cat => `${cat.name.toUpperCase()}\n${cat.items.map(i => `• ${i}`).join('\n')}`)
+    .join('\n\n');
+  return `🛒 Grocery List\nFor: ${titles}\n\n${body}`;
+}
+
+groceryModalBody.addEventListener('change', (e) => {
+  if (e.target.closest('.grocery-toggle')) {
+    e.target.closest('.grocery-item').classList.toggle('checked', e.target.checked);
+  }
+});
+
+groceryModalBody.addEventListener('click', async (e) => {
+  if (e.target.closest('#groceryShareBtn') && lastGroceryData) {
+    try {
+      await navigator.share({ title: 'Grocery List', text: buildShareText(lastGroceryData) });
+    } catch (err) {
+      if (err.name !== 'AbortError') console.error('Share failed:', err);
+    }
+  }
+});
 
 function closeGroceryModal() {
   groceryModal.style.display = 'none';
