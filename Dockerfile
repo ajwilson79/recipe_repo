@@ -30,7 +30,8 @@ WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY . .
 
-LABEL net.unraid.docker.webui="http://[IP]:[PORT:3000]/"
+LABEL net.unraid.docker.webui="http://[IP]:[PORT:3000]/" \
+      net.unraid.docker.icon="https://raw.githubusercontent.com/ajwilson79/recipe_repo/main/icon.png"
 
 EXPOSE 3000
 
