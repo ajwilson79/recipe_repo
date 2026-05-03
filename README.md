@@ -14,31 +14,132 @@ A personal recipe manager that strips away the blog posts and life stories from 
 
 ## Setup
 
-### 1. Prerequisites
+### Local Development
 
+**Prerequisites:**
 - [Node.js](https://nodejs.org/) v18+
 - An [Anthropic API key](https://console.anthropic.com/)
-
-### 2. Install dependencies
+- A [Pixabay API key](https://pixabay.com/api/docs/) (free — for stock images)
 
 ```bash
 npm install
-```
-
-### 3. Configure environment
-
-```bash
 cp .env.example .env
-# Edit .env and set your ANTHROPIC_API_KEY
-```
-
-### 4. Run
-
-```bash
+# Edit .env and fill in ANTHROPIC_API_KEY and PIXABAY_API_KEY
 npm start
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+---
+
+### Docker Deployment (Unraid)
+
+#### Prerequisites
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed on your machine
+- A [Docker Hub](https://hub.docker.com/) account (free)
+- Docker Hub username: used as the image prefix in all commands below
+
+#### 1. Build and push the image
+
+```bash
+# Log in to Docker Hub (one-time)
+docker login
+
+# Build the image — replace YOUR_USERNAME with your Docker Hub username
+docker build -t YOUR_USERNAME/recipe-app:latest .
+
+# Push to Docker Hub
+docker push YOUR_USERNAME/recipe-app:latest
+```
+
+The first build takes 3–5 minutes (downloads Node.js, installs Chrome, compiles the SQLite module).
+
+#### 2. Add the container in Unraid
+
+In the Unraid web UI, go to the **Docker** tab and click **Add Container**.
+
+Fill in the top fields:
+
+| Field | Value |
+|---|---|
+| Name | `recipe-app` |
+| Repository | `YOUR_USERNAME/recipe-app:latest` |
+| Network Type | Bridge |
+
+Click **Advanced View** (top-right of the form) and set:
+
+| Field | Value |
+|---|---|
+| WebUI | `http://[IP]:[PORT:3000]/` |
+
+Then click **"Add another Path, Port, Variable, Label or Device"** to add the following entries one at a time:
+
+**Port:**
+| Field | Value |
+|---|---|
+| Config Type | Port |
+| Name | `App Port` |
+| Container Port | `3000` |
+| Host Port | `3000` |
+| Protocol | TCP |
+
+**Path:**
+| Field | Value |
+|---|---|
+| Config Type | Path |
+| Name | `Data` |
+| Container Path | `/data` |
+| Host Path | `/mnt/user/appdata/recipe-app` |
+| Access Mode | Read/Write |
+
+**Variable 1:**
+| Field | Value |
+|---|---|
+| Config Type | Variable |
+| Name | `Anthropic API Key` |
+| Key | `ANTHROPIC_API_KEY` |
+| Value | your Anthropic key |
+
+**Variable 2:**
+| Field | Value |
+|---|---|
+| Config Type | Variable |
+| Name | `Pixabay API Key` |
+| Key | `PIXABAY_API_KEY` |
+| Value | your Pixabay key |
+
+**Variable 3:**
+| Field | Value |
+|---|---|
+| Config Type | Variable |
+| Name | `Data Directory` |
+| Key | `DATA_DIR` |
+| Value | `/data` |
+
+Click **Apply**. Once the container starts, click the **WebUI** button to open the app.
+
+#### 3. Migrate existing recipes
+
+If you have a local `recipes.db` you want to move to the container:
+
+1. Enable SSH on Unraid: **Settings → Management Access → SSH → Enabled → Apply**
+2. Stop the container in Unraid
+3. Copy the database over SSH:
+```bash
+scp recipes.db root@tower:/mnt/user/appdata/recipe-app/recipes.db
+```
+4. Start the container again
+
+#### 4. Updating after code changes
+
+```bash
+docker build -t YOUR_USERNAME/recipe-app:latest .
+docker push YOUR_USERNAME/recipe-app:latest
+```
+
+Then in Unraid: click the recipe-app container icon → **Force Update**.
+
+Your data at `/mnt/user/appdata/recipe-app/recipes.db` is preserved across updates.
 
 ## Project Structure
 

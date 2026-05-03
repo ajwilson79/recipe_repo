@@ -1,0 +1,14 @@
+services:
+  recipe-app:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - recipe-data:/data
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - DATA_DIR=/data
+    restart: unless-stopped
+
+volumes:
+  recipe-data:

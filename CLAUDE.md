@@ -9,13 +9,22 @@ npm install          # Install dependencies
 npm start            # Run server at http://localhost:3000
 ```
 
+```bash
+# Docker — build, push, and trigger Unraid update
+docker build -t awilson79/recipe-app:latest .
+docker push awilson79/recipe-app:latest
+# Then in Unraid Docker tab: click container → Force Update
+```
+
 No test runner or linter is configured.
 
 ## Environment
 
 Requires a `.env` file (copy from `.env.example`):
 - `ANTHROPIC_API_KEY` — required
+- `PIXABAY_API_KEY` — required (stock images on recipe cards)
 - `PORT` — optional, defaults to 3000
+- `DATA_DIR` — optional, overrides the directory where `recipes.db` is stored (used in Docker to point to the mounted volume)
 
 ## Architecture
 
@@ -65,6 +74,13 @@ The two-step import flow shows a review panel before saving. Title and summary a
 
 **Category taxonomy** (defined in `claude.js` as a prompt guide):
 Meal type, Cuisine, Cooking Method, Dietary, Main Ingredient, Occasion — Claude applies these when importing or backfilling recipes.
+
+**Docker deployment:**
+- `Dockerfile` — two-stage build: Stage 1 compiles `better-sqlite3` (native C++ module, needs build tools); Stage 2 is the runtime image with system Chromium installed and build tools removed; `LABEL net.unraid.docker.webui` bakes the WebUI URL into the image
+- `DATA_DIR` env var in `db.js` — allows the SQLite DB path to be overridden so it lands on the mounted volume (`/data`) instead of inside the container; falls back to `__dirname` if not set
+- `--disable-dev-shm-usage` added to Puppeteer launch args in `scraper.js` — Docker containers default to 64 MB shared memory; this flag tells Chrome to use `/tmp` instead, preventing crashes on complex pages
+- `.dockerignore` excludes `node_modules`, `.env`, `*.db`, and `.git` from the build context
+- `docker-compose.yml` is provided for local testing only; Unraid deployment uses the Docker UI, not Compose
 
 **Scraping behaviour notes:**
 - Many recipe sites use JSON-LD but leave `recipeIngredient` empty (content is JS-rendered). The scraper only uses JSON-LD when ingredients are present; otherwise it falls through to text extraction.
