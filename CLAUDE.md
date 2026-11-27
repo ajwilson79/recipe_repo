@@ -7,15 +7,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm install          # Install dependencies
 npm start            # Run server at http://localhost:3000
+npm test             # node:test files in test/ (no network or API calls beyond DNS)
 ```
 
 ```bash
-# Docker — build, push, and trigger Unraid update
+# Docker — build and push (tags :latest and the commit SHA)
 npm run deploy          # runs deploy.sh
-# Then in Unraid Docker tab: click container → Force Update
+# Then update the container: `ssh unraid-recipe update`, or Force Update in the Unraid Docker tab
 ```
 
-No test runner or linter is configured.
+Requires Node 22.12 or later. npm 12 blocks install scripts, so after upgrading Puppeteer run `npx puppeteer browsers install chrome`. No linter is configured.
+
+**Unraid maintenance** (`ops/recipe-ops.sh`, installed on the server at `/boot/config/scripts/`): the SSH host `unraid-recipe` uses a key restricted to `status`, `logs`, `backup`, `restore-uploads` and `update`. Ask the user before every deploy, and run `backup` first. Editing the script in the repo does not change the server copy; the user has to copy it again.
 
 ## Environment
 
@@ -23,17 +26,18 @@ Requires a `.env` file (copy from `.env.example`):
 - `ANTHROPIC_API_KEY` — required
 - `PIXABAY_API_KEY` — required (stock images on recipe cards)
 - `PORT` — optional, defaults to 3000
-- `DATA_DIR` — optional, overrides the directory where `recipes.db` is stored (used in Docker to point to the mounted volume)
+- `DATA_DIR` — optional, overrides the directory where `recipes.db` and uploaded photos are stored (used in Docker to point to the mounted volume)
 
 ## Architecture
 
 **Stack:** Node.js + Express 5 backend, vanilla JS/HTML/CSS frontend, SQLite via `better-sqlite3`, Anthropic SDK for all AI calls.
 
-**Four backend modules:**
-- `server.js` — Express routes and request handling; serves static files from `/public`
-- `db.js` — All SQLite access; tables are `recipes` and `meal_plans`; array fields (`ingredients`, `instructions`, `categories`, `meals`) are stored as JSON strings; all statements are prepared at module load; `source_url` has a partial unique index to prevent duplicate imports; 7 idempotent `ALTER TABLE` migrations run at startup to add columns added after the initial schema (`nutrition`, `servings`, `notes`, `cook_count`, `last_cooked`)
-- `scraper.js` — Two-strategy scraping: fast path with axios + cheerio, Puppeteer fallback (`networkidle2`) for JS-rendered pages; JSON-LD Recipe schema is used when present **and** has populated ingredients (otherwise falls through to text extraction); HTML entities are decoded on all text fields; the Puppeteer browser is a module-level singleton (launched once, reused across requests); extracts `servings` (from `recipeYield`) and `nutrition` (from `NutritionInformation`) from JSON-LD when present
-- `claude.js` — All Anthropic API calls; uses `claude-sonnet-4-6` for most tasks, `claude-haiku-4-5-20251001` for discovery (streaming with `web_search` tool); all static prompt blocks use `cache_control: { type: 'ephemeral' }` via system prompts
+**Five backend modules:**
+- `server.js` — Express routes and request handling; serves static files from `/public`; uploaded photos go to `DATA_DIR/uploads` (or `public/uploads` without `DATA_DIR`) and are served at `/uploads`; handles SIGINT/SIGTERM shutdown
+- `db.js` — All SQLite access; tables are `recipes` and `meal_plans`; array fields (`ingredients`, `instructions`, `categories`, `meals`) are stored as JSON strings; all statements are prepared at module load; `source_url` has a partial unique index to prevent duplicate imports; idempotent migrations run at startup to add the source URL index and columns added after the initial schema (`categories`, `nutrition`, `servings`, `notes`, `cook_count`, `last_cooked`)
+- `scraper.js` — Two-strategy scraping: fast path with axios + cheerio, Puppeteer fallback (`networkidle2`) for JS-rendered pages; JSON-LD Recipe schema is used when present **and** has populated ingredients (otherwise falls through to text extraction); HTML entities are decoded on all text fields; the Puppeteer browser is shared across requests and relaunched if it goes away; extracts `servings` (from `recipeYield`) and `nutrition` (from `NutritionInformation`) from JSON-LD when present
+- `url-guard.js` — Limits server-side fetches to public addresses. Fetch any user- or search-supplied URL with `safeGet()`, or check it with `assertPublicUrl()`; never call axios on it directly
+- `claude.js` — All Anthropic API calls; `MAIN_MODEL` (`claude-sonnet-5-5`) for extraction, categories, grocery lists, meal plans and ingredient matching; `FAST_MODEL` (`claude-haiku-5-5`) for web search and nutrition. JSON features go through `completeJson()` with a structured-output schema (effort `low`); replies can start with thinking blocks, so read content blocks by `type`. Web search goes through `runWebSearch()`, which resumes `pause_turn`
 
 **Three frontend pages** (each has its own `.js` file in `/public`):
 - `index.html` / `app.js` — Recipe library: import, browse, filter by category, generate grocery lists, edit recipes, log cooks, add notes, scale servings
@@ -42,7 +46,7 @@ Requires a `.env` file (copy from `.env.example`):
 
 **AI integration pattern in `claude.js`:**
 1. `extractRecipe()` — extracts structured recipe (including `servings` and `nutrition`) from scraped page text
-2. `suggestCategories()` — lightweight 256-token call for category tags
+2. `suggestCategories()` — small call for category tags
 3. `generateGroceryList()` — consolidates and deduplicates ingredients across recipes
 4. `generateMealPlan()` — selects recipes from the saved catalog for a meal plan
 5. `discoverRecipesStreaming(query, onRecipe)` — streaming tool-use loop; parses `RECIPE:{...}` lines emitted by Claude and calls `onRecipe` callback per result
@@ -61,6 +65,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/meal-plans/suggest` — suggest meals (no save); caps catalog at 80 recipes before sending to Claude
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
 - `GET /api/thumbnail` — fetch og:image from a URL
+- `GET /api/health` — used by the Docker health check
 
 **Recipe detail modal** (`public/app.js`):
 - `buildRecipeDetailHTML()` — renders view mode: serving scaler (−/+/reset with client-side fraction math via `parseQty`/`formatQty`/`scaleIngredients`), per-serving nutrition strip, cook log ("Made it!" button + count + last date), personal notes (textarea + save)
@@ -75,7 +80,7 @@ The two-step import flow shows a review panel before saving. Title and summary a
 Meal type, Cuisine, Cooking Method, Dietary, Main Ingredient, Occasion — Claude applies these when importing or backfilling recipes.
 
 **Docker deployment:**
-- `Dockerfile` — two-stage build: Stage 1 compiles `better-sqlite3` (native C++ module, needs build tools); Stage 2 is the runtime image with system Chromium installed and build tools removed; `LABEL net.unraid.docker.webui` bakes the WebUI URL into the image
+- `Dockerfile` — single stage on `node:24-bookworm-slim` with system Chromium; no build tools because `better-sqlite3` ships prebuilt binaries (`npm ci --ignore-scripts`); has a `HEALTHCHECK`; `LABEL net.unraid.docker.webui` bakes the WebUI URL into the image
 - `DATA_DIR` env var in `db.js` — allows the SQLite DB path to be overridden so it lands on the mounted volume (`/data`) instead of inside the container; falls back to `__dirname` if not set
 - `--disable-dev-shm-usage` added to Puppeteer launch args in `scraper.js` — Docker containers default to 64 MB shared memory; this flag tells Chrome to use `/tmp` instead, preventing crashes on complex pages
 - `.dockerignore` excludes `node_modules`, `.env`, `*.db`, and `.git` from the build context

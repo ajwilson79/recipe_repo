@@ -24,11 +24,11 @@ curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/recipes
 curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/meal-plans
 ```
 
-3. `POST /api/grocery-list` with an empty recipe list — expect 200
+3. `POST /api/grocery-list` with an empty recipe list — expect 400 (rejected before any API call)
 ```bash
 curl -s -w "\nSTATUS:%{http_code}" -X POST http://localhost:3000/api/grocery-list \
   -H "Content-Type: application/json" \
-  -d '{"recipeIds":[]}'
+  -d '{"ids":[]}'
 ```
 
 4. `GET /api/export` — expect 200, body is a JSON array
@@ -36,4 +36,9 @@ curl -s -w "\nSTATUS:%{http_code}" -X POST http://localhost:3000/api/grocery-lis
 curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/export
 ```
 
-**Output format**: Show a table with columns: Endpoint | Expected | Got | Result (PASS/FAIL). Flag any non-2xx responses with a brief explanation.
+5. `GET /api/health` — expect 200, body `{"ok":true}`
+```bash
+curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/health
+```
+
+**Output format**: Show a table with columns: Endpoint | Expected | Got | Result (PASS/FAIL). Flag any unexpected status with a brief explanation.

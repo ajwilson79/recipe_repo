@@ -2,3 +2,6 @@ node_modules/
 .env
 recipes.db
 .claude/settings.local.json
+.vscode/
+# Uploaded photos (used when DATA_DIR is not set)
+public/uploads/

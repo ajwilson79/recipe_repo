@@ -17,15 +17,17 @@ A personal recipe manager that strips away the blog posts and life stories from 
 ### Local Development
 
 **Prerequisites:**
-- [Node.js](https://nodejs.org/) v18+
+- [Node.js](https://nodejs.org/) 22.12 or later (the Docker image uses 24)
 - An [Anthropic API key](https://console.anthropic.com/)
 - A [Pixabay API key](https://pixabay.com/api/docs/) (free — for stock images)
 
 ```bash
 npm install
+npx puppeteer browsers install chrome   # newer npm versions skip this download
 cp .env.example .env
 # Edit .env and fill in ANTHROPIC_API_KEY and PIXABAY_API_KEY
 npm start
+npm test    # optional
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
@@ -49,7 +51,7 @@ docker login
 npm run deploy
 ```
 
-The first build takes 3–5 minutes (downloads Node.js, installs Chrome, compiles the SQLite module).
+The first build takes a few minutes (downloads Node.js and installs Chromium). Each build is pushed as `latest` and also tagged with the commit it came from.
 
 #### 2. Add the container in Unraid
 
@@ -135,7 +137,23 @@ npm run deploy
 
 Then in Unraid: click the recipe-app container icon → **Force Update**.
 
-Your data at `/mnt/user/appdata/recipe-app/recipes.db` is preserved across updates.
+Your database and uploaded photos in `/mnt/user/appdata/recipe-app/` are preserved across updates. This needs the `/data` path and the `DATA_DIR` variable from step 2.
+
+To roll back, change the container's **Repository** to an earlier tag, for example `YOUR_USERNAME/recipe-app:1a2b3c4`, and apply.
+
+#### 5. Optional: maintenance over SSH
+
+`ops/recipe-ops.sh` allows backups and updates through an SSH key that can do nothing else.
+
+1. In Unraid, enable SSH (**Settings → Management Access**).
+2. Copy the script to `/boot/config/scripts/recipe-ops.sh`.
+3. Create a key and add its public half to root's authorized keys with this prefix:
+   ```
+   command="bash /boot/config/scripts/recipe-ops.sh",restrict ssh-ed25519 AAAA... name
+   ```
+4. Run `ssh -i <key> root@<server> status`. The actions are `status`, `logs`, `backup`, `restore-uploads` and `update`.
+
+Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 
 ## Project Structure
 
@@ -144,6 +162,9 @@ Your data at `/mnt/user/appdata/recipe-app/recipes.db` is preserved across updat
 ├── db.js               # SQLite setup and query helpers
 ├── scraper.js          # URL fetching and HTML extraction (axios + cheerio + Puppeteer)
 ├── claude.js           # All Anthropic Claude API calls
+├── url-guard.js        # Blocks fetches of private network addresses
+├── ops/                # Maintenance script for the Unraid server
+├── test/               # npm test
 ├── public/
 │   ├── index.html      # Recipe library page
 │   ├── discover.html   # JeTeR recipe discovery page
@@ -169,6 +190,7 @@ Your data at `/mnt/user/appdata/recipe-app/recipes.db` is preserved across updat
 | POST | `/api/grocery-list` | Generate a consolidated grocery list for selected recipe IDs |
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |
 | GET | `/api/thumbnail` | Fetch the og:image for a URL |
+| GET | `/api/health` | Health check |
 | POST | `/api/meal-plans/suggest` | Generate a meal plan suggestion without saving |
 | POST | `/api/meal-plans` | Save a meal plan |
 | GET | `/api/meal-plans` | List saved meal plans |
