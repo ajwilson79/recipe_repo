@@ -17,10 +17,6 @@ const planNameInput = document.getElementById('planNameInput');
 const savePlanBtn = document.getElementById('savePlanBtn');
 const regenerateBtn = document.getElementById('regenerateBtn');
 const groceryListBtn = document.getElementById('groceryListBtn');
-const groceryModal = document.getElementById('groceryModal');
-const groceryModalBody = document.getElementById('groceryModalBody');
-const groceryModalClose = document.getElementById('groceryModalClose');
-const groceryModalBackdrop = document.getElementById('groceryModalBackdrop');
 const recipeModal = document.getElementById('recipeModal');
 const recipeModalBody = document.getElementById('recipeModalBody');
 const recipeModalClose = document.getElementById('recipeModalClose');
@@ -280,17 +276,11 @@ savedPlansGrid.addEventListener('click', async (e) => {
   }
 
   if (groceryBtn) {
-    const id = Number(groceryBtn.dataset.id);
-    groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> JeTeR is building your grocery list…</div>';
-    groceryModal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
     try {
-      const plan = await fetchAndCachePlan(id);
-      const ids = plan.meals.map(m => m.recipe_id).filter(Boolean);
-      const result = await api('POST', '/api/grocery-list', { ids });
-      groceryModalBody.innerHTML = buildGroceryHTML(result, plan.meals);
+      const plan = await fetchAndCachePlan(Number(groceryBtn.dataset.id));
+      await ListStore.createFromButton(groceryBtn, plan.meals.map(m => m.recipe_id).filter(Boolean));
     } catch (err) {
-      groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
+      alert('Failed to load plan: ' + err.message);
     }
   }
 
@@ -358,52 +348,14 @@ function closeRecipeModal() {
 
 recipeModalClose.addEventListener('click', closeRecipeModal);
 recipeModalBackdrop.addEventListener('click', closeRecipeModal);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRecipeModal(); });
 
 // --- Grocery list ---
-groceryListBtn.addEventListener('click', async () => {
+groceryListBtn.addEventListener('click', () => {
   if (!generatedPlan) return;
   const ids = generatedPlan.meals.map(m => m.recipe_id).filter(Boolean);
-  if (ids.length === 0) return;
-
-  groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> JeTeR is building your grocery list…</div>';
-  groceryModal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-
-  try {
-    const result = await api('POST', '/api/grocery-list', { ids });
-    groceryModalBody.innerHTML = buildGroceryHTML(result, generatedPlan.meals);
-  } catch (err) {
-    groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
-  }
+  if (ids.length) ListStore.createFromButton(groceryListBtn, ids);
 });
-
-function buildGroceryHTML(data, meals) {
-  const titles = meals.map(m => escHtml(m.recipe_title)).join(', ');
-  const categoriesHTML = data.categories.map(cat => `
-    <div class="grocery-category">
-      <h3>${escHtml(cat.name)}</h3>
-      <ul>${cat.items.map(item => `<li>${escHtml(item)}</li>`).join('')}</ul>
-    </div>
-  `).join('');
-
-  return `
-    <div class="grocery-header">
-      <h2>Grocery List</h2>
-      <p>${titles}</p>
-    </div>
-    <button class="btn btn-ghost grocery-print-btn" onclick="window.print()">Print List</button>
-    <div class="grocery-columns">${categoriesHTML}</div>
-  `;
-}
-
-function closeGroceryModal() {
-  groceryModal.style.display = 'none';
-  document.body.style.overflow = '';
-}
-
-groceryModalClose.addEventListener('click', closeGroceryModal);
-groceryModalBackdrop.addEventListener('click', closeGroceryModal);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeGroceryModal(); closeRecipeModal(); } });
 
 // --- Mode toggle ---
 function setMode(mode) {

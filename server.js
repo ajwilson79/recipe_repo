@@ -339,44 +339,6 @@ app.post('/api/discover', async (req, res) => {
   }
 });
 
-// Generate grocery list for selected recipe IDs
-app.post('/api/grocery-list', async (req, res) => {
-  const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
-    return res.status(400).json({ error: 'At least one recipe ID is required' });
-  }
-
-  try {
-    const ingredientStrings = [];
-    for (const id of ids) {
-      const recipe = db.getRecipeById(Number(id));
-      if (!recipe) continue;
-      for (const ing of recipe.ingredients) {
-        const parts = [ing.quantity, ing.unit, ing.name].filter(Boolean);
-        ingredientStrings.push(parts.join(' '));
-      }
-    }
-
-    if (ingredientStrings.length === 0) {
-      return res.status(400).json({ error: 'No ingredients found for selected recipes' });
-    }
-
-    res.json(await generateGroceryList(ingredientStrings));
-  } catch (err) {
-    console.error('Grocery list error:', err.message);
-    res.status(500).json({ error: err.message || 'Failed to generate grocery list' });
-  }
-});
-
-// Which build is running; the commit and date are set when the image is built
-app.get('/api/version', (req, res) => {
-  res.json({
-    version,
-    commit: process.env.APP_COMMIT || null,
-    built: process.env.BUILD_DATE || null,
-  });
-});
-
 // Used by the Docker health check
 app.get('/api/health', (req, res) => {
   db.ping();

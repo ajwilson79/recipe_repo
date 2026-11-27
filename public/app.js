@@ -6,7 +6,6 @@ let pendingRecipe = null;
 let pendingCategories = [];
 let currentRecipe = null;   // full recipe currently open in modal
 let currentServings = null; // user-adjusted serving count
-let lastGroceryData = null; // last generated grocery list, used for sharing
 
 // DOM refs
 const importForm = document.getElementById('importForm');
@@ -41,9 +40,6 @@ const selectionHint = document.getElementById('selectionHint');
 const modal = document.getElementById('modal');
 const modalBody = document.getElementById('modalBody');
 const modalClose = document.getElementById('modalClose');
-const groceryModal = document.getElementById('groceryModal');
-const groceryModalBody = document.getElementById('groceryModalBody');
-const groceryModalClose = document.getElementById('groceryModalClose');
 
 // --- API helpers ---
 async function api(method, path, body) {
@@ -962,85 +958,13 @@ function closeModal() {
 
 modalClose.addEventListener('click', closeModal);
 modal.querySelector('.modal-backdrop').addEventListener('click', closeModal);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeGroceryModal(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 // --- Grocery list ---
-groceryBtn.addEventListener('click', async () => {
+groceryBtn.addEventListener('click', () => {
   if (selected.size === 0) return;
-  groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> Generating grocery list with JeTeR…</div>';
-  groceryModal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-  const ids = [...selected.keys()];
-  const titles = [...selected.values()];
-  try {
-    const result = await api('POST', '/api/grocery-list', { ids });
-    lastGroceryData = { ...result, titles };
-    groceryModalBody.innerHTML = buildGroceryHTML(lastGroceryData);
-  } catch (err) {
-    groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
-  }
+  ListStore.createFromButton(groceryBtn, [...selected.keys()]);
 });
-
-function buildGroceryHTML(data) {
-  const selectedTitles = data.titles.map(escHtml).join(', ');
-  const categoriesHTML = data.categories.map(cat => `
-    <div class="grocery-category">
-      <h3>${escHtml(cat.name)}</h3>
-      <ul>${cat.items.map(item => `
-        <li class="grocery-item">
-          <label class="grocery-toggle">
-            <input type="checkbox" />
-            <span class="grocery-slider"></span>
-          </label>
-          <span class="grocery-item-text">${escHtml(item)}</span>
-        </li>`).join('')}</ul>
-    </div>`).join('');
-  const shareBtn = navigator.share
-    ? `<button class="btn btn-ghost" id="groceryShareBtn">&#128228; Share List</button>`
-    : '';
-  return `
-    <div class="grocery-header">
-      <h2>Grocery List</h2>
-      <p>Recipes: ${selectedTitles}</p>
-    </div>
-    <div class="grocery-actions">
-      <button class="btn btn-ghost grocery-print-btn" onclick="window.print()">Print List</button>
-      ${shareBtn}
-    </div>
-    <div class="grocery-columns">${categoriesHTML}</div>`;
-}
-
-function buildShareText(data) {
-  const titles = data.titles.join(', ');
-  const body = data.categories
-    .map(cat => `${cat.name.toUpperCase()}\n${cat.items.map(i => `• ${i}`).join('\n')}`)
-    .join('\n\n');
-  return `🛒 Grocery List\nFor: ${titles}\n\n${body}`;
-}
-
-groceryModalBody.addEventListener('change', (e) => {
-  if (e.target.closest('.grocery-toggle')) {
-    e.target.closest('.grocery-item').classList.toggle('checked', e.target.checked);
-  }
-});
-
-groceryModalBody.addEventListener('click', async (e) => {
-  if (e.target.closest('#groceryShareBtn') && lastGroceryData) {
-    try {
-      await navigator.share({ title: 'Grocery List', text: buildShareText(lastGroceryData) });
-    } catch (err) {
-      if (err.name !== 'AbortError') console.error('Share failed:', err);
-    }
-  }
-});
-
-function closeGroceryModal() {
-  groceryModal.style.display = 'none';
-  document.body.style.overflow = '';
-}
-
-groceryModalClose.addEventListener('click', closeGroceryModal);
-groceryModal.querySelector('.modal-backdrop').addEventListener('click', closeGroceryModal);
 
 // --- Init ---
 loadCategoryFilter();

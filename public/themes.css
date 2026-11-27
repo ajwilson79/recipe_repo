@@ -308,7 +308,6 @@
 }
 [data-theme="smokehouse"] header { border-bottom-width: 3px; }
 [data-theme="smokehouse"] .selection-bar { border-top: 3px solid var(--primary); }
-[data-theme="smokehouse"] .grocery-slider::before { border-radius: 2px; }
 
 /* ---------------------------------------------------------------- Blueberry
    Cool and light: blueberry and raspberry, round shapes, solid header */
@@ -506,12 +505,7 @@ html[data-theme="high-contrast"] { font-size: 112.5%; }
 [data-theme="high-contrast"] :focus-visible { outline: 3px solid #b35c00; outline-offset: 2px; }
 [data-theme="high-contrast"] .selection-bar .btn-primary { background: #ffe45c; color: #000; }
 [data-theme="high-contrast"] .card-checkbox { opacity: 1; }
-/* Switches: hollow when off, filled when on */
-[data-theme="high-contrast"] .grocery-slider { background: #fff; box-shadow: inset 0 0 0 2px #000; }
-[data-theme="high-contrast"] .grocery-slider::before { background: #000; box-shadow: none; }
-[data-theme="high-contrast"] .grocery-toggle input:checked + .grocery-slider { background: var(--primary); box-shadow: none; }
-[data-theme="high-contrast"] .grocery-toggle input:checked + .grocery-slider::before { background: #fff; }
-[data-theme="high-contrast"] .grocery-item.checked .grocery-item-text { opacity: 0.65; }
+[data-theme="high-contrast"] .list-check { border-color: #000; }
 [data-theme="high-contrast"] .jeter-tagline { color: #fff; }
 
 /* Printing is black on white, whichever theme is selected */

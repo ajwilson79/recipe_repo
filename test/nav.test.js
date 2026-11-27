@@ -5,7 +5,10 @@ const path = require('path');
 const { THEMES } = require('../public/theme');
 
 // Each page and the address its own navigation link points to
-const PAGES = { 'index.html': '/', 'discover.html': '/discover.html', 'planner.html': '/planner.html' };
+const PAGES = {
+  'index.html': '/', 'discover.html': '/discover.html',
+  'planner.html': '/planner.html', 'list.html': '/list.html',
+};
 
 function header(file) {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
@@ -18,7 +21,7 @@ const links = html => [...html.match(/<nav class="site-nav"[\s\S]*?<\/nav>/)[0].
 test('every page offers the same links in the same order', () => {
   for (const file of Object.keys(PAGES)) {
     assert.deepEqual(links(header(file)).map(l => [l.label, l.href]),
-      [['Recipes', '/'], ['Discover', '/discover.html'], ['Planner', '/planner.html']], file);
+      [['Recipes', '/'], ['Discover', '/discover.html'], ['Planner', '/planner.html'], ['List', '/list.html']], file);
   }
 });
 

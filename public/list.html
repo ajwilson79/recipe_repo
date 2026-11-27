@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" class="list-page">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Grocery List — Just the Recipe</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="themes.css" />
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1><a href="/" style="color:inherit;text-decoration:none;">Just the Recipe</a></h1>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/">Recipes</a>
+        <a href="/discover.html">Discover</a>
+        <a href="/planner.html">Planner</a>
+        <a href="/list.html" aria-current="page">List</a>
+      </nav>
+      <label class="theme-picker">
+        <span>Theme</span>
+        <select id="themeSelect">
+          <option value="auto">Auto</option>
+          <option value="garden">Garden</option>
+          <option value="evening">Evening</option>
+          <option value="smokehouse">Smokehouse</option>
+          <option value="blueberry">Blueberry</option>
+          <option value="high-contrast">High contrast</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <script>syncThemePicker();</script>
+
+  <main class="list-wrap">
+    <div class="list-heading">
+      <h2>Grocery list</h2>
+      <span id="listProgress" class="list-progress"></span>
+    </div>
+    <p id="listRecipes" class="list-recipes"></p>
+    <p id="listStatus" class="list-status" role="status"></p>
+
+    <div id="listOffer" class="list-offer" hidden>
+      <p>A newer grocery list was made on another device.</p>
+      <button type="button" class="btn btn-primary btn-sm" id="listSwitch">Switch to it</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="listKeep">Keep this one</button>
+    </div>
+
+    <form id="listAddForm" class="list-add" hidden>
+      <input type="text" id="listAddInput" placeholder="Add an item…" maxlength="200" aria-label="Add an item" autocomplete="off" />
+      <button type="submit" class="btn btn-primary">Add</button>
+    </form>
+
+    <div id="listBody"></div>
+
+    <p id="listEmpty" class="empty-state" hidden>No grocery list yet. Check some recipes on the <a href="/">Recipes</a> page and press Grocery List.</p>
+
+    <div id="listTools" class="list-tools" hidden>
+      <button type="button" class="btn btn-ghost" id="listCopy">Copy list</button>
+      <button type="button" class="btn btn-ghost" id="listPrint">Print list</button>
+    </div>
+  </main>
+
+  <div id="listNotice" class="list-notice" role="alert" hidden></div>
+
+  <script src="list-core.js"></script>
+  <script src="list-store.js"></script>
+  <script src="list.js"></script>
+  <script src="version.js"></script>
+</body>
+</html>
