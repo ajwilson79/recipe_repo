@@ -11,6 +11,7 @@ A personal recipe manager that strips away the blog posts and life stories from 
 - **Grocery List Generator** — select multiple recipes, click Generate, and Claude consolidates all ingredients into a categorized, printable grocery list
 - **Recipe Discovery** — search for new recipes via the JeTeR agent; Claude uses web search to find and stream results in real time
 - **Meal Planner** — tell JeTeR how many meals you need, the occasion, and available prep time; Claude selects from your saved recipes and explains each pick
+- **Themes** — pick Garden, Evening, Smokehouse, Blueberry or High contrast in the page header; the choice is saved on each device, and Auto follows the device's light or dark setting
 
 ## Setup
 
@@ -172,7 +173,10 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 │   ├── app.js          # Recipe library logic
 │   ├── discover.js     # Discovery page logic
 │   ├── planner.js      # Meal planner logic
-│   └── style.css       # Styles
+│   ├── style.css       # Layout and components
+│   ├── themes.css      # Colors, shapes and fonts for each theme
+│   ├── theme.js        # Applies the chosen theme and adds the picker
+│   └── version.js      # Shows the running version
 ├── .env.example        # Environment variable template
 └── recipes.db          # SQLite database (auto-created on first run)
 ```
