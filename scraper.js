@@ -84,7 +84,7 @@ function instructionSteps(node) {
   return [node.text || node.name || ''];
 }
 
-function extractJsonLdRecipe($) {
+function findRecipeSchema($) {
   const candidates = [];
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
@@ -100,8 +100,11 @@ function extractJsonLdRecipe($) {
     } catch { /* malformed JSON-LD, skip */ }
   });
 
-  if (!candidates.length) return null;
-  const schema = candidates[0];
+  return candidates[0] || null;
+}
+
+function extractJsonLdRecipe(schema) {
+  if (!schema) return null;
 
   // Parse servings from recipeYield ("4 servings", "4", ["4"])
   let servings = null;
@@ -137,22 +140,73 @@ function extractJsonLdRecipe($) {
   };
 }
 
-function parsePage(html) {
+// Pictures a page offers, best first: the recipe's own photos, then the images
+// meant for link previews. Sites sometimes give a broken one, so keep them all.
+function pageImages($, schema, pageUrl) {
+  const fromRecipe = [schema?.image].flat()
+    .map(image => (typeof image === 'string' ? image : image?.url || image?.contentUrl))
+    .filter(Boolean)
+    .slice(0, 2);
+  const fromTags = ['meta[property="og:image"]', 'meta[name="twitter:image"]']
+    .map(selector => $(selector).attr('content'));
+
+  const urls = [...fromRecipe, ...fromTags].map(value => {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    try {
+      const resolved = new URL(decodeHtmlEntities(value.trim()), pageUrl);
+      return /^https?:$/.test(resolved.protocol) ? resolved.href : null;
+    } catch {
+      return null; // relative with nothing to resolve against, or not a URL
+    }
+  });
+  return [...new Set(urls.filter(Boolean))];
+}
+
+function parsePage(html, pageUrl) {
   const $ = cheerio.load(html);
-  const thumbnail =
-    $('meta[property="og:image"]').attr('content') ||
-    $('meta[name="twitter:image"]').attr('content') ||
-    null;
-  const structuredRecipe = extractJsonLdRecipe($);
-  return { $, thumbnail, structuredRecipe };
+  const schema = findRecipeSchema($);
+  const images = pageImages($, schema, pageUrl);
+  return { $, images, thumbnail: images[0] || null, structuredRecipe: extractJsonLdRecipe(schema) };
+}
+
+// Responses that mean a site turned down the simple request
+const REFUSED = [403, 429, 503];
+
+// Runs at most `max` tasks at once; the rest wait their turn
+function limiter(max) {
+  let active = 0;
+  const waiting = [];
+  return async task => {
+    if (active < max) active++;
+    else await new Promise(resolve => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
+
+// A page of search results would otherwise open many browser tabs together
+const pictureTab = limiter(2);
+
+async function fetchPageImages(url) {
+  try {
+    const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 8000, maxContentLength: 5 * 1024 * 1024 });
+    return parsePage(data, url).images;
+  } catch (err) {
+    if (!REFUSED.includes(err.response?.status)) throw err;
+  }
+  // Load it in the browser, as import does. If that is refused too (for example
+  // by a "Just a moment" check), give up straight away.
+  const html = await pictureTab(() => fetchWithPuppeteer(url, { waitUntil: 'domcontentloaded', timeout: 20000, requireOk: true }));
+  return parsePage(html, url).images;
 }
 
 async function fetchThumbnail(url) {
-  const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 8000, maxContentLength: 3 * 1024 * 1024 });
-  const $ = cheerio.load(data);
-  return $('meta[property="og:image"]').attr('content') ||
-    $('meta[name="twitter:image"]').attr('content') ||
-    null;
+  return (await fetchPageImages(url))[0] || null;
 }
 
 // Singleton Puppeteer browser — launched on first use, reused across requests.
@@ -184,7 +238,7 @@ async function closeBrowser() {
 
 const SKIPPED_RESOURCES = ['image', 'media', 'font', 'stylesheet'];
 
-async function fetchWithPuppeteer(url) {
+async function fetchWithPuppeteer(url, { waitUntil = 'networkidle2', timeout = 45000, requireOk = false } = {}) {
   await assertPublicUrl(url);
   const browser = await getBrowser();
   const page = await browser.newPage();
@@ -208,8 +262,9 @@ async function fetchWithPuppeteer(url) {
         await req.continue();
       } catch { /* the page closed while the request was being checked */ }
     });
-    await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 });
+    const response = await page.goto(url, { waitUntil, timeout });
     if (blockedNavigation) throw new BlockedUrlError();
+    if (requireOk && !response?.ok()) throw new Error(`the page refused the browser too (${response?.status()})`);
     return await page.content();
   } catch (err) {
     throw blockedNavigation ? new BlockedUrlError() : err;
@@ -222,7 +277,7 @@ async function fetchPageContent(url) {
   // Fast path: try axios first (no browser overhead)
   try {
     const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 12000, maxContentLength: 5 * 1024 * 1024 });
-    const { $, thumbnail, structuredRecipe } = parsePage(data);
+    const { $, thumbnail, structuredRecipe } = parsePage(data, url);
 
     if (structuredRecipe && structuredRecipe.ingredients.length > 0) {
       return { text: null, thumbnail, structuredRecipe };
@@ -243,7 +298,7 @@ async function fetchPageContent(url) {
 
   // Puppeteer fallback for JS-rendered pages or blocked requests
   const html = await fetchWithPuppeteer(url);
-  const { $, thumbnail, structuredRecipe } = parsePage(html);
+  const { $, thumbnail, structuredRecipe } = parsePage(html, url);
 
   if (structuredRecipe && structuredRecipe.ingredients.length > 0) {
     return { text: null, thumbnail, structuredRecipe };
@@ -257,4 +312,7 @@ async function fetchPageContent(url) {
   return { text: truncated, thumbnail, structuredRecipe: null };
 }
 
-module.exports = { fetchPageContent, fetchThumbnail, closeBrowser, parsePage, parseIngredient, decodeHtmlEntities };
+module.exports = {
+  fetchPageContent, fetchPageImages, fetchThumbnail, closeBrowser, limiter,
+  parsePage, parseIngredient, decodeHtmlEntities,
+};

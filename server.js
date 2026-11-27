@@ -5,9 +5,9 @@ const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
 const { version } = require('./package.json');
-const { fetchPageContent, fetchThumbnail, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
+const { fetchPageContent, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
+const { IMAGE_EXTENSIONS, isPixabayUrl, saveImageCopy, searchPixabay, cardImages } = require('./thumbnails');
 const { isBlockedUrlError } = require('./url-guard');
-const axios = require('axios');
 const { extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages } = require('./claude');
 
 const app = express();
@@ -138,18 +138,6 @@ app.put('/api/recipes/:id', (req, res) => {
   res.json({ recipe: db.getRecipeById(id) });
 });
 
-// Search Pixabay for food stock photos
-async function searchPixabay(title) {
-  const key = process.env.PIXABAY_API_KEY;
-  if (!key) return [];
-  const q = encodeURIComponent(title);
-  const { data } = await axios.get(
-    `https://pixabay.com/api/?key=${key}&q=${q}&image_type=photo&category=food&per_page=6&safesearch=true&min_width=400`,
-    { timeout: 8000 }
-  );
-  return (data.hits || []).map(h => h.webformatURL).filter(Boolean);
-}
-
 // Find candidate images for a recipe from both web and stock sources
 app.post('/api/recipes/:id/find-images', async (req, res) => {
   const recipe = db.getRecipeById(Number(req.params.id));
@@ -176,10 +164,19 @@ app.post('/api/recipes/:id/find-images', async (req, res) => {
 });
 
 // Save a chosen thumbnail URL to a recipe
-app.patch('/api/recipes/:id/thumbnail', (req, res) => {
+app.patch('/api/recipes/:id/thumbnail', async (req, res) => {
   const id = Number(req.params.id);
   if (!db.getRecipeById(id)) return res.status(404).json({ error: 'Recipe not found' });
-  db.updateThumbnail(id, req.body.thumbnail || null);
+  let thumbnail = req.body.thumbnail || null;
+  if (thumbnail && isPixabayUrl(thumbnail)) {
+    try {
+      thumbnail = await saveImageCopy(thumbnail, UPLOADS_DIR);
+    } catch (err) {
+      console.error('Photo copy error:', err.message);
+      return res.status(502).json({ error: 'Could not save that stock photo. Search again or pick another.' });
+    }
+  }
+  db.updateThumbnail(id, thumbnail);
   res.json(db.getRecipeById(id));
 });
 
@@ -191,8 +188,7 @@ app.post('/api/recipes/:id/upload-thumbnail', (req, res) => {
   const { imageData, mediaType } = req.body;
   if (!imageData || !mediaType) return res.status(400).json({ error: 'Image data is required' });
 
-  const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
-  const ext = EXT[mediaType];
+  const ext = IMAGE_EXTENSIONS[mediaType];
   if (!ext) return res.status(400).json({ error: 'Unsupported image type. Use JPEG, PNG, WebP, or GIF.' });
 
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -300,16 +296,16 @@ app.delete('/api/meal-plans/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// Lightweight og:image fetch for discover result cards
+// Candidate pictures for a discover result card
 app.get('/api/thumbnail', async (req, res) => {
-  const { url } = req.query;
+  const { url, title = '' } = req.query;
   if (!url) return res.status(400).json({ error: 'url is required' });
   try {
-    const thumbnail = await fetchThumbnail(url);
-    res.json({ thumbnail });
+    res.json({ images: await cardImages(url, String(title)) });
   } catch (err) {
     if (isBlockedUrlError(err)) return res.status(400).json({ error: err.message });
-    res.json({ thumbnail: null });
+    console.error('Thumbnail error:', err.message);
+    res.json({ images: [] });
   }
 });
 

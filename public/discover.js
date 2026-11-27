@@ -92,25 +92,43 @@ function replaceNextSkeleton(recipe) {
   if (skeleton) {
     const card = createRecipeCard(recipe, skeletonsFilled);
     skeleton.replaceWith(card);
-    loadThumbnail(recipe.url, card);
+    loadThumbnail(recipe, card);
   }
   skeletonsFilled++;
 }
 
 // --- Thumbnail lazy loading (per card) ---
-async function loadThumbnail(url, card) {
+const imageLoads = (src) => new Promise(resolve => {
+  const probe = new Image();
+  probe.onload = () => resolve(true);
+  probe.onerror = () => resolve(false);
+  probe.src = src;
+});
+
+// Shows the first candidate picture that actually loads
+async function loadThumbnail(recipe, card) {
   try {
-    const res = await fetch(`/api/thumbnail?url=${encodeURIComponent(url)}`);
-    const data = await res.json();
-    if (data.thumbnail && card.isConnected) {
+    const params = new URLSearchParams({ url: recipe.url, title: recipe.title });
+    const res = await fetch(`/api/thumbnail?${params}`);
+    const { images = [] } = await res.json();
+    for (const { url, source } of images) {
+      const loaded = await imageLoads(url);
+      if (!card.isConnected) return; // a newer search replaced this card
+      if (!loaded) continue;
+
       const img = card.querySelector('.discover-card-img');
-      const placeholder = card.querySelector('.discover-card-placeholder');
-      if (img && placeholder) {
-        img.src = data.thumbnail;
-        img.onload = () => { img.style.display = 'block'; placeholder.style.display = 'none'; };
+      img.src = url;
+      img.style.display = 'block';
+      card.querySelector('.discover-card-placeholder').style.display = 'none';
+      if (source === 'stock') {
+        const credit = document.createElement('span');
+        credit.className = 'discover-card-credit';
+        credit.textContent = 'Stock photo · Pixabay';
+        card.querySelector('.discover-card-thumb-wrap').appendChild(credit);
       }
+      return;
     }
-  } catch { /* silent */ }
+  } catch { /* the placeholder stays */ }
 }
 
 // --- Import: step 1 preview then show modal ---

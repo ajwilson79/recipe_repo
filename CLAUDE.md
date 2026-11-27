@@ -64,7 +64,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/discover` — SSE stream for recipe discovery
 - `POST /api/meal-plans/suggest` — suggest meals (no save); caps catalog at 80 recipes before sending to Claude
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
-- `GET /api/thumbnail` — fetch og:image from a URL
+- `GET /api/thumbnail?url=&title=` — candidate pictures for a discover card, `{ images: [{ url, source: 'page' | 'stock' }] }`; `thumbnails.js` takes the page's recipe photo, then its preview images (loading the page in the browser if the site answers 403/429/503, and giving up if the browser is refused too), then a Pixabay stock photo. The client shows the first that loads and labels stock photos. Pixabay links expire after 24 hours, so never store one: `PATCH /api/recipes/:id/thumbnail` copies a chosen Pixabay photo into the uploads folder
 - `GET /api/health` — used by the Docker health check
 - `GET /api/version` — package version, plus the commit and date baked in by `deploy.sh`; `public/version.js` shows it at the bottom of each page. Bump with `npm version <x.y.z> --no-git-tag-version` for a release
 

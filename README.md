@@ -8,6 +8,7 @@ A personal recipe manager that strips away the blog posts and life stories from 
 - **Import Review** — before saving, review and edit the extracted title, summary, and ingredients; adjust categories; duplicate URLs are detected and blocked
 - **Recipe Library** — card-based grid of all saved recipes with thumbnails, search, and category filters
 - **Recipe Detail** — click any card to see full ingredients + step-by-step instructions
+- **Recipe Photos** — find a photo on the web or from Pixabay, or upload your own; chosen stock photos are saved with your uploads
 - **Grocery List Generator** — select multiple recipes, click Generate, and Claude consolidates all ingredients into a categorized, printable grocery list
 - **Recipe Discovery** — search for new recipes via the JeTeR agent; Claude uses web search to find and stream results in real time
 - **Meal Planner** — tell JeTeR how many meals you need, the occasion, and available prep time; Claude selects from your saved recipes and explains each pick
@@ -164,6 +165,7 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 ├── scraper.js          # URL fetching and HTML extraction (axios + cheerio + Puppeteer)
 ├── claude.js           # All Anthropic Claude API calls
 ├── url-guard.js        # Blocks fetches of private network addresses
+├── thumbnails.js       # Finds recipe pictures
 ├── ops/                # Maintenance script for the Unraid server
 ├── test/               # npm test
 ├── public/
@@ -193,7 +195,7 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 | GET | `/api/categories` | List all unique category tags |
 | POST | `/api/grocery-list` | Generate a consolidated grocery list for selected recipe IDs |
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |
-| GET | `/api/thumbnail` | Fetch the og:image for a URL |
+| GET | `/api/thumbnail` | Candidate pictures for a recipe page, with a stock photo as backup |
 | GET | `/api/health` | Health check |
 | GET | `/api/version` | Version, commit and build date (also shown at the bottom of each page) |
 | POST | `/api/meal-plans/suggest` | Generate a meal plan suggestion without saving |

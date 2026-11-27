@@ -1587,6 +1587,19 @@ mark {
   display: none;
 }
 
+/* Marks a picture that is not of this particular recipe */
+.discover-card-credit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.2rem 0.3rem;
+  background: rgba(0,0,0,0.68);
+  color: #fff;
+  font-size: 0.68rem;
+  text-align: center;
+}
+
 .discover-card-body {
   flex: 1;
   min-width: 0;
