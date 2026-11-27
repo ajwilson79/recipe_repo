@@ -57,6 +57,7 @@ const PAIRS = [
   ['on-tint', 'tint-strong'], ['panel-text', 'panel-tint'], ['warn-text', 'warn-bg'],
   ['bar-text', 'bar-bg'], ['header-title', 'header-bg'], ['header-text', 'header-bg'],
   ['hero-button-text', 'hero-button-bg'], ['float-ink', 'float-bg'],
+  ['nav-current-text', 'nav-current-bg'],
 ];
 
 for (const id of Object.keys(THEMES)) {

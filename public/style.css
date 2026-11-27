@@ -2,6 +2,9 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Reserve the scrollbar's space so the header doesn't shift between pages */
+html { scrollbar-gutter: stable; }
+
 body {
   font-family: var(--font-body);
   background: var(--bg);
@@ -29,17 +32,27 @@ header {
   gap: 0.5rem;
 }
 
-.header-actions {
+/* Main navigation: the same on every page, with the current one filled in */
+.site-nav {
   display: flex;
-  gap: 0.5rem;
-  align-items: center;
+  gap: 0.25rem;
   margin-left: auto;
 }
-
-header .btn-ghost { color: var(--header-text); border-color: var(--header-control-border); }
-header .btn-ghost:hover { background: var(--header-hover); }
+.site-nav a {
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius);
+  color: var(--header-text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+.site-nav a:hover { background: var(--header-hover); }
+.site-nav a[aria-current="page"] { background: var(--nav-current-bg); color: var(--nav-current-text); }
 
 .theme-picker {
+  margin-left: 0.75rem;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -558,6 +571,8 @@ details[open] .review-toggle::before { transform: rotate(90deg); }
   white-space: nowrap;
 }
 .sort-select:focus { border-color: var(--primary); }
+
+.export-btn { background: var(--surface); font-weight: 600; }
 
 .search-meta {
   font-size: 0.85rem;
@@ -2261,15 +2276,15 @@ mark {
 }
 
 @media (max-width: 600px) {
-  /* Header — title and theme picker on one line, page buttons below */
+  /* Header — title and theme picker on one line, page tabs below */
   header { padding: 0 1rem; }
   .header-inner { height: auto; padding: 0.5rem 0; flex-wrap: wrap; }
-  .theme-picker { order: 2; margin-left: auto; }
+  .theme-picker { order: 2; flex: 1 1 5rem; min-width: 0; margin-left: auto; justify-content: flex-end; }
   .theme-picker span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .theme-picker select { padding: 0.35rem 0.4rem; font-size: 0.8rem; }
-  .header-actions { order: 3; width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .theme-picker select { min-width: 0; max-width: 100%; padding: 0.35rem 0.4rem; font-size: 0.8rem; }
+  .site-nav { order: 3; width: 100%; margin-left: 0; }
+  .site-nav a { flex: 1; text-align: center; padding: 0.55rem 0.25rem; font-size: 0.85rem; }
   h1 { font-size: 1.1rem; }
-  .header-actions .btn-ghost { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
 
   /* Hero */
   .hero { max-height: 200px; }

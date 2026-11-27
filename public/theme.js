@@ -1,4 +1,4 @@
-// Applies the chosen theme before the page paints, then adds the picker to the header.
+// Applies the chosen theme before the page paints and runs the picker in the header.
 // Colours and shapes live in themes.css. Load this in <head>.
 (function () {
   const THEMES = {
@@ -67,31 +67,22 @@
     const href = `https://fonts.googleapis.com/css2?${theme.fonts}&display=swap`;
     const link = headElement('link', 'theme-fonts', { rel: 'stylesheet' });
     if (link.href !== href) link.href = href;
-    const select = document.getElementById('themeSelect');
-    if (select) select.value = choice;
+    window.syncThemePicker?.();
   }
 
-  function addPicker() {
-    const header = document.querySelector('.header-inner');
-    if (!header) return;
-    const label = document.createElement('label');
-    label.className = 'theme-picker';
-    const text = document.createElement('span');
-    text.textContent = 'Theme'; // hidden on phones, still read by screen readers
-    label.appendChild(text);
-    const select = document.createElement('select');
-    select.id = 'themeSelect';
-    select.add(new Option('Auto', 'auto'));
-    for (const [id, { name }] of Object.entries(THEMES)) select.add(new Option(name, id));
-    select.value = choice;
-    select.addEventListener('change', () => {
-      choice = select.value;
-      try { localStorage.setItem(STORAGE_KEY, choice); } catch { /* applies to this page only */ }
-      apply();
-    });
-    label.appendChild(select);
-    header.appendChild(label);
-  }
+  // Called by a script right after the header, so the picker shows the saved
+  // choice in the first frame the page paints
+  window.syncThemePicker = () => {
+    const select = document.getElementById('themeSelect');
+    if (select) select.value = choice;
+  };
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id !== 'themeSelect') return;
+    choice = e.target.value;
+    try { localStorage.setItem(STORAGE_KEY, choice); } catch { /* applies to this page only */ }
+    apply();
+  });
 
   apply();
   darkQuery.addEventListener('change', apply);
@@ -102,5 +93,6 @@
       apply();
     }
   });
-  document.addEventListener('DOMContentLoaded', addPicker);
+  // Going back or forward can restore an out-of-date value in the picker
+  window.addEventListener('pageshow', window.syncThemePicker);
 })();

@@ -6,7 +6,7 @@ A personal recipe manager that strips away the blog posts and life stories from 
 
 - **Recipe Import** — paste any recipe URL; the app scrapes the page (axios fast-path, Puppeteer fallback for JS-rendered sites) and uses Claude AI to extract the title, ingredients, instructions, and a clean summary
 - **Import Review** — before saving, review and edit the extracted title, summary, and ingredients; adjust categories; duplicate URLs are detected and blocked
-- **Recipe Library** — card-based grid of all saved recipes with thumbnails, search, and category filters
+- **Recipe Library** — card-based grid of all saved recipes with thumbnails, search, and category filters; **Export recipes** downloads them all as a file
 - **Recipe Detail** — click any card to see full ingredients + step-by-step instructions
 - **Recipe Photos** — find a photo on the web or from Pixabay, or upload your own; chosen stock photos are saved with your uploads
 - **Grocery List Generator** — select multiple recipes, click Generate, and Claude consolidates all ingredients into a categorized, printable grocery list

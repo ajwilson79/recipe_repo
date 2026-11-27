@@ -77,11 +77,13 @@ Requires a `.env` file (copy from `.env.example`):
 **Import review panel** (`public/index.html` + `public/app.js`):
 The two-step import flow shows a review panel before saving. Title and summary are editable inputs; ingredients are shown in a collapsible preview list. Edits are applied to the recipe object before `POST /api/recipes/import` is called.
 
+**Header navigation:** the same static `<header>` in all three HTML files (Recipes, Discover, Planner); only `aria-current="page"` differs, and `test/nav.test.js` checks that. Page-specific actions belong in the page body, not the header.
+
 **Themes** (`public/themes.css`, `public/theme.js`):
 - `style.css` holds layout only: colors, radii, border widths, shadows and fonts come from tokens (`var(--…)`). Don't write color literals in it (white or black over photos and the always-dark JeTeR hero are the exception); `test/themes.test.js` checks this
 - `:root` in `themes.css` is the default theme (Garden); each other theme is a `[data-theme="id"]` block plus any small component overrides
 - To add a theme: add a block in `themes.css` defining every token (shape tokens may be inherited) and an entry in `THEMES` in `theme.js`. The tests check completeness and text contrast
-- `theme.js` loads in `<head>`, sets `data-theme` before the page paints, loads that theme's Google Fonts and adds the picker; the choice is stored in `localStorage` under `theme`
+- `theme.js` loads in `<head>`, sets `data-theme` before the page paints, loads that theme's Google Fonts and runs the picker, which is static markup in each header so nothing shifts after the first paint (add new themes to all three pages); the choice is stored in `localStorage` under `theme`
 
 **Category taxonomy** (defined in `claude.js` as a prompt guide):
 Meal type, Cuisine, Cooking Method, Dietary, Main Ingredient, Occasion — Claude applies these when importing or backfilling recipes.

@@ -13,12 +13,25 @@
   <header>
     <div class="header-inner">
       <h1><a href="/" style="color:inherit;text-decoration:none;">Just the Recipe</a></h1>
-      <div class="header-actions">
-        <a href="/" class="btn btn-ghost">My Recipes</a>
-        <a href="/discover.html" class="btn btn-ghost">Discover</a>
-      </div>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/">Recipes</a>
+        <a href="/discover.html">Discover</a>
+        <a href="/planner.html" aria-current="page">Planner</a>
+      </nav>
+      <label class="theme-picker">
+        <span>Theme</span>
+        <select id="themeSelect">
+          <option value="auto">Auto</option>
+          <option value="garden">Garden</option>
+          <option value="evening">Evening</option>
+          <option value="smokehouse">Smokehouse</option>
+          <option value="blueberry">Blueberry</option>
+          <option value="high-contrast">High contrast</option>
+        </select>
+      </label>
     </div>
   </header>
+  <script>syncThemePicker();</script>
 
   <div class="jeter-hero">
     <div class="jeter-hero-content">

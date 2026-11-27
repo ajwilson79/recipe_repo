@@ -49,6 +49,8 @@
   --header-text: #1a1a1a;
   --header-control-border: #e2ddd8;
   --header-hover: #f7f5f2;
+  --nav-current-bg: #2d6a4f;
+  --nav-current-text: #fff;
   --header-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0,0,0,0.06);
 
   /* Selection bar */
@@ -155,6 +157,8 @@
   --header-text: #e6edf2;
   --header-control-border: #3a4b5b;
   --header-hover: #1c2732;
+  --nav-current-bg: #5cc8c0;
+  --nav-current-text: #0d1b1e;
   --header-shadow: 0 6px 24px rgba(0,0,0,0.35);
 
   --bar-bg: #26333f;
@@ -248,6 +252,8 @@
   --header-text: #f1e6da;
   --header-control-border: #5c4638;
   --header-hover: #28201c;
+  --nav-current-bg: #e59135;
+  --nav-current-text: #1d1007;
   --header-shadow: none;
 
   --bar-bg: #0f0b09;
@@ -349,6 +355,8 @@
   --header-text: #ffffff;
   --header-control-border: rgba(255,255,255,0.45);
   --header-hover: rgba(255,255,255,0.14);
+  --nav-current-bg: #ffffff;
+  --nav-current-text: #2b3575;
   --header-shadow: 0 4px 18px rgba(43,53,117,0.3);
 
   --bar-bg: #1d2140;
@@ -442,6 +450,8 @@
   --header-text: #000000;
   --header-control-border: #000000;
   --header-hover: #ffe45c;
+  --nav-current-bg: #0033a0;
+  --nav-current-text: #fff;
   --header-shadow: none;
 
   --bar-bg: #000000;

@@ -13,13 +13,25 @@
   <header>
     <div class="header-inner">
       <h1><a href="/" style="color:inherit;text-decoration:none;">Just the Recipe</a></h1>
-      <div class="header-actions">
-        <a href="/discover.html" class="btn btn-ghost">Discover</a>
-        <a href="/planner.html" class="btn btn-ghost">Planner</a>
-        <a href="/api/export" download="recipes.json" class="btn btn-ghost" id="exportBtn">Export</a>
-      </div>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/" aria-current="page">Recipes</a>
+        <a href="/discover.html">Discover</a>
+        <a href="/planner.html">Planner</a>
+      </nav>
+      <label class="theme-picker">
+        <span>Theme</span>
+        <select id="themeSelect">
+          <option value="auto">Auto</option>
+          <option value="garden">Garden</option>
+          <option value="evening">Evening</option>
+          <option value="smokehouse">Smokehouse</option>
+          <option value="blueberry">Blueberry</option>
+          <option value="high-contrast">High contrast</option>
+        </select>
+      </label>
     </div>
   </header>
+  <script>syncThemePicker();</script>
 
   <div class="hero">
     <img src="hero.webp" alt="Futuristic kitchen with pancakes" class="hero-img" />
@@ -95,6 +107,7 @@
         <option value="az">A → Z</option>
         <option value="za">Z → A</option>
       </select>
+      <a href="/api/export" download="recipes.json" class="btn btn-ghost export-btn" id="exportBtn">Export recipes</a>
     </section>
 
     <!-- Category filter chips -->
