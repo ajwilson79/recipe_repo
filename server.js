@@ -339,6 +339,15 @@ app.post('/api/discover', async (req, res) => {
   }
 });
 
+// Which build is running; the commit and date are set when the image is built
+app.get('/api/version', (req, res) => {
+  res.json({
+    version,
+    commit: process.env.APP_COMMIT || null,
+    built: process.env.BUILD_DATE || null,
+  });
+});
+
 // Used by the Docker health check
 app.get('/api/health', (req, res) => {
   db.ping();
