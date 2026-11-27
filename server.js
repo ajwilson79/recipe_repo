@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
 const { buildItems, mergeAddition, leftoverSources, existingSources, ADDED_BY_YOU } = require('./public/list-core');
+const Scale = require('./public/scale');
 const { version } = require('./package.json');
 const { fetchPageContent, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
 const { IMAGE_EXTENSIONS, isPixabayUrl, saveImageCopy, searchPixabay, cardImages } = require('./thumbnails');
@@ -371,18 +372,30 @@ app.get('/api/list', (req, res) => {
 //   mode 'new'  - a fresh list
 //   mode 'keep' - a new list that includes the current list's leftovers
 //   mode 'add'  - add to the current list, keeping what is checked
+// `scales` gives batch sizes by recipe id, such as { "3": 2 }
 app.post('/api/list', async (req, res) => {
-  const { ids, mode = 'new', listId } = req.body || {};
+  const { ids, mode = 'new', listId, scales } = req.body || {};
   if (!Array.isArray(ids) || ids.length === 0) {
     return res.status(400).json({ error: 'At least one recipe ID is required' });
   }
   if (!['new', 'keep', 'add'].includes(mode)) return res.status(400).json({ error: 'Unknown mode' });
+  if (Object.values(scales || {}).some(factor => !Scale.FACTORS.includes(factor))) {
+    return res.status(400).json({ error: 'Unknown batch size' });
+  }
 
   try {
     const recipes = ids.map(id => db.getRecipeById(Number(id))).filter(Boolean);
-    const recipeLines = recipes.flatMap(recipe => recipe.ingredients.map(i => ({
+    // Amounts are scaled here, so the AI only has to add them up
+    const batches = recipes.map(recipe => {
+      const factor = scales?.[recipe.id] ?? 1;
+      return {
+        name: factor === 1 ? recipe.title : `${recipe.title} (${Scale.label(factor)})`,
+        ingredients: Scale.scaleIngredients(recipe.ingredients, factor),
+      };
+    });
+    const recipeLines = batches.flatMap(batch => batch.ingredients.map(i => ({
       text: [i.quantity, i.unit, i.name].filter(Boolean).join(' '),
-      from: [recipe.title],
+      from: [batch.name],
     })));
     if (recipeLines.length === 0) {
       return res.status(400).json({ error: 'No ingredients found for selected recipes' });
@@ -401,7 +414,7 @@ app.post('/api/list', async (req, res) => {
     if (mode === 'add') {
       // Merged with the list as it is now, which may have changed meanwhile
       list = db.updateList(listId, latest => ({
-        titles: [...new Set([...latest.titles, ...recipes.map(r => r.title)])],
+        titles: [...new Set([...latest.titles, ...batches.map(b => b.name)])],
         items: mergeAddition(latest.items, sources, categories, newItemId),
       }));
       if (!list) return listMoved(res);

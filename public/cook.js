@@ -20,7 +20,7 @@
     } catch { /* still works until the page closes */ }
   }
 
-  // Identifies a line by its words, not its quantity, which changes with servings
+  // Identifies a line by its words, not its quantity, which changes with the batch size
   const nameOf = item => `${item.parentElement.className}:${item.lastElementChild?.textContent ?? item.textContent}`;
 
   // Call after drawing a recipe inside `container`

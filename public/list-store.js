@@ -68,11 +68,19 @@
     }
   }
 
-  // Asks what to do with a list that still has things to buy.
-  // Resolves 'add', 'keep', 'new' or null (cancelled).
-  function askAboutCurrent(count) {
+  // Asks how big to make each recipe and, when the current list still has things
+  // to buy, what to do with it. Resolves { mode, scales }, or null if cancelled.
+  // `chosen` is [{ id, title, meals }]; `leftovers` is the number still to buy.
+  function askForList(chosen, leftovers) {
     return new Promise(resolve => {
-      let choice = null;
+      let answer = null;
+      const scales = Object.fromEntries(chosen.map(recipe => [recipe.id, window.Batch.get(recipe.id)]));
+      const choices = leftovers
+        ? [['add', 'Add to this list'],
+          ['keep', `New list, keep ${leftovers} leftover${leftovers === 1 ? '' : 's'}`],
+          ['new', 'New list, start fresh']]
+        : [['new', 'Make list']];
+
       const dialog = document.createElement('div');
       dialog.className = 'modal list-choice';
       dialog.setAttribute('role', 'dialog');
@@ -81,38 +89,64 @@
         <div class="modal-backdrop"></div>
         <div class="modal-content">
           <button class="modal-close" aria-label="Close">&times;</button>
-          <h3>You have a grocery list</h3>
-          <p>${count} item${count === 1 ? ' is' : 's are'} still to buy.</p>
-          <button type="button" class="btn btn-primary" data-choice="add">Add to this list</button>
-          <button type="button" class="btn btn-ghost" data-choice="keep">New list, keep ${count} leftover${count === 1 ? '' : 's'}</button>
-          <button type="button" class="btn btn-ghost" data-choice="new">New list, start fresh</button>
+          <h3>Make grocery list</h3>
+          <ul class="list-sizes"></ul>
+          ${leftovers ? `<p class="list-leftover">Your current list has ${leftovers} item${leftovers === 1 ? '' : 's'} still to buy.</p>` : ''}
+          ${choices.map(([value, text], i) => `<button type="button" class="btn ${i ? 'btn-ghost' : 'btn-primary'}" data-choice="${value}">${text}</button>`).join('')}
           <button type="button" class="btn btn-ghost" data-choice="">Cancel</button>
         </div>`;
+
+      for (const recipe of chosen) {
+        const row = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'list-size-name';
+        name.textContent = recipe.meals > 1 ? `${recipe.title} (${recipe.meals} meals)` : recipe.title;
+        row.append(name);
+        row.insertAdjacentHTML('beforeend', window.Batch.picker(recipe.id, scales[recipe.id]));
+        dialog.querySelector('.list-sizes').append(row);
+      }
+
       dialog.addEventListener('click', (e) => {
+        const size = e.target.closest('[data-batch]');
+        if (size) {
+          scales[size.dataset.recipe] = Number(size.dataset.batch);
+          window.Batch.press(size);
+          return;
+        }
         const button = e.target.closest('[data-choice]');
         if (!button) return;
-        choice = button.dataset.choice || null;
+        if (button.dataset.choice) answer = { mode: button.dataset.choice, scales };
         window.Overlay.back();
       });
       document.body.append(dialog);
       // Resolving once the window has closed lets the page move on safely
-      window.Overlay.open({ close: () => { dialog.remove(); resolve(choice); } });
+      window.Overlay.open({ close: () => { dialog.remove(); resolve(answer); } });
     });
   }
 
   // Makes a list from recipes and opens it. Resolves false if cancelled.
-  async function createList(ids) {
+  // `ids` may repeat a recipe, as a meal plan can. `onBuild` is called once the
+  // shopper has made their choices.
+  async function createList(ids, onBuild) {
     await sendUnsent();
-    const latest = await request('GET', '/api/list');
+    const [latest, saved] = await Promise.all([request('GET', '/api/list'), request('GET', '/api/recipes')]);
     // Without knowing what is on the list, making another could throw it away
     if (latest.status !== 200) throw new Error('Could not check your current list.');
+    if (saved.status !== 200) throw new Error('Could not load your recipes.');
+
+    const titles = new Map(saved.data.map(recipe => [recipe.id, recipe.title]));
+    const chosen = [...new Set(ids)].filter(id => titles.has(id))
+      .map(id => ({ id, title: titles.get(id), meals: ids.filter(other => other === id).length }));
+    if (!chosen.length) throw new Error('Those recipes are no longer saved.');
+
     const current = latest.data.list;
-    const left = current ? window.ListCore.needed(current.items).length : 0;
-    const mode = left ? await askAboutCurrent(left) : 'new';
-    if (!mode) return false;
+    const answer = await askForList(chosen, current ? window.ListCore.needed(current.items).length : 0);
+    if (!answer) return false;
+    for (const { id } of chosen) window.Batch.set(id, answer.scales[id]);
 
     // Building the list takes the AI a little while
-    const { status, data } = await request('POST', '/api/list', { ids, mode, listId: current?.id }, 120000);
+    onBuild?.();
+    const { status, data } = await request('POST', '/api/list', { ids, ...answer, listId: current?.id }, 120000);
     if (status !== 200) throw new Error(data.error || 'Could not make the list.');
     save({ ...empty(), list: data.list });
     window.location.href = '/list.html';
@@ -123,9 +157,9 @@
   async function createFromButton(button, ids) {
     const label = button.innerHTML;
     button.disabled = true;
-    button.innerHTML = '<span class="spinner"></span>Building your list…';
     try {
-      if (await createList(ids)) return; // leaving the page
+      const building = () => { button.innerHTML = '<span class="spinner"></span>Building your list…'; };
+      if (await createList(ids, building)) return; // leaving the page
     } catch (err) {
       alert(`Could not make the grocery list. ${err.message}`);
     }

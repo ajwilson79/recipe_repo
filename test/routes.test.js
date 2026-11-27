@@ -76,6 +76,7 @@ test('requests without what they need are turned away', async () => {
   assert.equal((await send('POST', '/api/list/changes', {})).status, 400);
   assert.equal((await send('POST', '/api/list/changes', { listId: 'gone', changes: [] })).status, 409);
   assert.equal((await send('POST', '/api/list', { ids: [1], mode: 'sideways' })).status, 400);
+  assert.equal((await send('POST', '/api/list', { ids: [1], scales: { 1: 3 } })).status, 400);
   assert.equal((await send('POST', '/api/list/clear', {})).status, 400);
   assert.equal((await send('POST', '/api/list/clear', { listId: 'gone' })).status, 409);
   assert.equal((await send('POST', '/api/recipes/preview', {})).status, 400);

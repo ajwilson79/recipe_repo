@@ -40,7 +40,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `claude.js` — All Anthropic API calls; `MAIN_MODEL` (`claude-sonnet-5-5`) for extraction, categories, grocery lists, meal plans and ingredient matching; `FAST_MODEL` (`claude-haiku-5-5`) for web search and nutrition. JSON features go through `completeJson()` with a structured-output schema (effort `low`); replies can start with thinking blocks, so read content blocks by `type`. Web search goes through `runWebSearch()`, which resumes `pause_turn`
 
 **Four frontend pages** (each has its own `.js` file in `/public`):
-- `index.html` / `app.js` — Recipe library: import, browse, filter by category, start grocery lists, edit recipes, log cooks, add notes, scale servings
+- `index.html` / `app.js` — Recipe library: import, browse, filter by category, start grocery lists, edit recipes, log cooks, add notes, halve or double batches
 - `list.html` / `list.js` — Shopping screen (see Grocery list below)
 - `discover.html` / `discover.js` — "JeTeR" discovery agent: SSE streaming from `POST /api/discover`; Claude searches the web and returns recipe cards in real time
 - `planner.html` / `planner.js` — Two-mode page: (1) "Generate Meal Plan" — Claude selects from saved recipes given meal count, occasion, and prep time; (2) "What Can I Make?" — Claude matches a list of available ingredients against saved recipes
@@ -61,7 +61,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/recipes/:id/cook` — increment `cook_count` and set `last_cooked`
 - `POST /api/recipes/suggest-from-ingredients` — must be registered **before** `/:id` routes to avoid Express matching it as an id
 - `GET /api/export` — download all recipes as `recipes.json`
-- `GET /api/list`, `POST /api/list` `{ ids, mode: 'new' | 'keep' | 'add', listId }`, `POST /api/list/changes` `{ listId, changes }`, `POST /api/list/clear` `{ listId }` — the one saved grocery list. Replies are `{ list, cleared }`, where `cleared` is the id of a cleared list; 409 if `listId` is no longer current
+- `GET /api/list`, `POST /api/list` `{ ids, mode: 'new' | 'keep' | 'add', listId, scales }`, `POST /api/list/changes` `{ listId, changes }`, `POST /api/list/clear` `{ listId }` — the one saved grocery list. Replies are `{ list, cleared }`, where `cleared` is the id of a cleared list; 409 if `listId` is no longer current
 - `POST /api/discover` — SSE stream for recipe discovery
 - `POST /api/meal-plans/suggest` — suggest meals (no save); caps catalog at 80 recipes before sending to Claude
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
@@ -70,10 +70,12 @@ Requires a `.env` file (copy from `.env.example`):
 - `GET /api/version` — package version, plus the commit and date baked in by `deploy.sh`; `public/version.js` shows it at the bottom of each page. Bump with `npm version <x.y.z> --no-git-tag-version` for a release
 
 **Recipe detail modal** (`public/app.js`):
-- `buildRecipeDetailHTML()` — renders view mode: serving scaler (−/+/reset with client-side fraction math via `parseQty`/`formatQty`/`scaleIngredients`), per-serving nutrition strip, cook log ("Made it!" button + count + last date), personal notes (textarea + save)
+- `buildRecipeDetailHTML()` — renders view mode: batch size row (see Batch sizes), per-serving nutrition strip, cook log ("Made it!" button + count + last date), personal notes (textarea + save)
 - `buildRecipeEditHTML()` — renders edit mode: all fields editable, ingredients as one-per-line plaintext (server parses them), category chip editor
 - `bindEditFormEvents()` — wires the edit form; calls `PUT /api/recipes/:id`
 - Modal event delegation in `modalBody.addEventListener('click')` handles all interactive elements in both modes
+
+**Batch sizes** (½×, 1×, 2×): `public/scale.js` (shared by server and browser) scales only the amount, including both ends of ranges; numbers in brackets or later in a line stay. `public/batch.js` remembers each recipe's choice for a week in `localStorage` (`batch`) and draws the buttons used by both recipe windows and the list dialog. The server scales ingredients before the AI sees them (never ask the AI to multiply) and names the recipe `Title (2×)` on the list.
 
 **Import review panel** (`public/index.html` + `public/app.js`):
 The two-step import flow shows a review panel before saving. Title and summary are editable inputs; ingredients are shown in a collapsible preview list. Edits are applied to the recipe object before `POST /api/recipes/import` is called.
@@ -84,7 +86,7 @@ The two-step import flow shows a review panel before saving. Title and summary a
 - Nothing the AI leaves out may disappear: `readReply()` lists any uncovered line on its own
 - Adding to a list (`mergeAddition()`) runs in one transaction against the list as it is after the AI call. An unchanged item keeps its id; a combined one gets a new id, so an earlier check mark can't cover a larger amount; items checked or removed meanwhile are left alone
 - `list.js` writes every change to `localStorage` before sending it, never clears the local copy on an error or empty reply, and asks before switching away from a list in progress. It removes the copy only when the server names that list as `cleared`, and asks first if there are unsent changes
-- `list-store.js` sends unsent changes before making a list, then asks add / keep leftovers / start fresh when things are still to buy
+- `list-store.js` sends unsent changes before making a list, then shows one dialog: a batch size per recipe, plus add / keep leftovers / start fresh when things are still to buy
 - The site is served over plain http: no service worker, `crypto.randomUUID`, clipboard API or wake lock
 
 **Phone behaviour:** pop-up windows register with `Overlay.open({ close, canClose })` in `public/overlay.js`, which ties them to history (Back and swipe-back), the close button, backdrop, Escape and drag-down; close them with `Overlay.back()`, never by hiding them directly. `cook.js` handles crossed-off lines; `image-resize.js` shrinks photos before upload.

@@ -302,6 +302,13 @@ savedPlansGrid.addEventListener('click', (e) => {
 
 // --- Recipe detail modal ---
 let openRequest = 0; // ignores answers for a window that has since closed
+let openRecipe = null;
+
+function renderRecipe() {
+  recipeModalBody.innerHTML = buildRecipeDetailHTML(openRecipe);
+  CookTicks.apply(recipeModalBody, openRecipe.id);
+}
+Batch.watch(recipeModalBody, renderRecipe);
 
 async function openRecipeModal(id) {
   const request = ++openRequest;
@@ -312,8 +319,8 @@ async function openRecipeModal(id) {
   try {
     const r = await api('GET', `/api/recipes/${id}`);
     if (request !== openRequest) return;
-    recipeModalBody.innerHTML = buildRecipeDetailHTML(r);
-    CookTicks.apply(recipeModalBody, r.id);
+    openRecipe = r;
+    renderRecipe();
   } catch (err) {
     if (request !== openRequest) return;
     recipeModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
@@ -326,7 +333,7 @@ function buildRecipeDetailHTML(r) {
   const summary = r.summary ? `<div class="recipe-summary">${escHtml(r.summary)}</div>` : '';
   const catChips = (r.categories || []).map(c => `<span class="chip chip-detail">${escHtml(c)}</span>`).join('');
   const catsSection = catChips ? `<div class="recipe-categories">${catChips}</div>` : '';
-  const ingredients = r.ingredients.map(ing => {
+  const ingredients = Batch.ingredientsOf(r).map(ing => {
     const qty = [ing.quantity, ing.unit].filter(Boolean).join(' ');
     return `<li><span class="ing-qty">${escHtml(qty)}</span><span>${escHtml(ing.name)}</span></li>`;
   }).join('');
@@ -338,6 +345,7 @@ function buildRecipeDetailHTML(r) {
       ${source}
       ${catsSection}
       ${summary}
+      ${Batch.row(r)}
       <h3>Ingredients</h3>
       <ul class="ingredients-list">${ingredients}</ul>
       <h3>Instructions</h3>

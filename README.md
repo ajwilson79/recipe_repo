@@ -10,6 +10,7 @@ A personal recipe manager that strips away the blog posts and life stories from 
 - **Recipe Detail** — click any card to see full ingredients + step-by-step instructions
 - **Recipe Photos** — find a photo on the web or from Pixabay, or upload your own; chosen stock photos are saved with your uploads
 - **Grocery List** — check recipes and press Grocery List; Claude combines their ingredients into a list grouped by section. It opens on the **List** page, shared by all your devices. Each item names the recipes that need it, and basics such as salt and oil are set apart under **You may already have**
+- **Half or double** — every recipe has **½× · 1× · 2×** buttons that rescale its amounts, and making a grocery list lets you pick a size for each recipe. Steps and cooking times stay as written
 - **Shopping again** — if things are still to buy, choose to add recipes to the current list, start a new list that keeps the leftovers, or start fresh. **Clear list** removes a finished list from all your devices
 - **Shopping on a weak signal** — check off, add and remove items; changes are saved on the device and sync when the connection returns. **Copy list** puts it in your notes app. (The page can't *reopen* without a connection, which would need HTTPS.)
 - **On your phone** — swipe back or drag down to close recipes, tap ingredients and steps to cross them off while cooking, and upload photos of any size your camera takes
@@ -182,6 +183,8 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 │   ├── list.js         # Shopping screen and syncing
 │   ├── list-store.js   # The list saved on each device
 │   ├── list-core.js    # List rules, shared with the server
+│   ├── scale.js        # Halving and doubling amounts, shared with the server
+│   ├── batch.js        # Batch size buttons, remembered per recipe
 │   ├── overlay.js      # Back and swipe to close windows
 │   ├── cook.js         # Crossing off ingredients and steps
 │   ├── image-resize.js # Shrinks photos before upload
@@ -204,7 +207,7 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | GET | `/api/categories` | List all unique category tags |
 | GET | `/api/list` | The current grocery list |
-| POST | `/api/list` | Make a list from recipe IDs (`mode`: `new`, `keep` leftovers, or `add`) |
+| POST | `/api/list` | Make a list from recipe IDs (`mode`: `new`, `keep` leftovers, or `add`; optional `scales`) |
 | POST | `/api/list/changes` | Check, add or remove items |
 | POST | `/api/list/clear` | Clear the list on all devices |
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |

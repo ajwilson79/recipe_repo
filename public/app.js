@@ -5,7 +5,6 @@ let activeCategory = '';
 let pendingRecipe = null;
 let pendingCategories = [];
 let currentRecipe = null;   // full recipe currently open in modal
-let currentServings = null; // user-adjusted serving count
 
 // DOM refs
 const importForm = document.getElementById('importForm');
@@ -64,47 +63,6 @@ function highlight(text, query) {
   if (!query || !text) return escHtml(text || '');
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return escHtml(text).replace(new RegExp(`(${escaped})`, 'gi'), '<mark>$1</mark>');
-}
-
-// --- Serving-size scaling utilities ---
-const UNICODE_FRACS = { '¼':0.25,'½':0.5,'¾':0.75,'⅓':1/3,'⅔':2/3,'⅛':0.125,'⅜':0.375,'⅝':0.625,'⅞':0.875,'⅕':0.2,'⅖':0.4,'⅗':0.6,'⅘':0.8 };
-const FRAC_TABLE = [[0.125,'⅛'],[0.25,'¼'],[1/3,'⅓'],[0.375,'⅜'],[0.5,'½'],[0.625,'⅝'],[2/3,'⅔'],[0.75,'¾'],[0.875,'⅞']];
-
-function parseQty(str) {
-  if (!str) return null;
-  let s = str.trim();
-  for (const [ch, val] of Object.entries(UNICODE_FRACS)) s = s.replace(ch, ` ${val} `);
-  s = s.trim();
-  const mixed = s.match(/^(\d+)\s+(\d+)\/(\d+)$/);
-  if (mixed) return parseInt(mixed[1]) + parseInt(mixed[2]) / parseInt(mixed[3]);
-  const frac = s.match(/^(\d+)\/(\d+)$/);
-  if (frac) return parseInt(frac[1]) / parseInt(frac[2]);
-  const num = parseFloat(s);
-  return isNaN(num) ? null : num;
-}
-
-function formatQty(num) {
-  if (num == null || isNaN(num)) return null;
-  const whole = Math.floor(num);
-  const dec = num - whole;
-  if (dec < 0.05) return whole > 0 ? String(whole) : '0';
-  let best = null, bestDiff = Infinity;
-  for (const [d, f] of FRAC_TABLE) {
-    const diff = Math.abs(dec - d);
-    if (diff < bestDiff) { bestDiff = diff; best = f; }
-  }
-  if (bestDiff < 0.07) return whole > 0 ? `${whole} ${best}` : best;
-  return String(Math.round(num * 100) / 100);
-}
-
-function scaleIngredients(ingredients, from, to) {
-  if (!from || !to || from === to) return ingredients;
-  const factor = to / from;
-  return ingredients.map(ing => {
-    const qty = parseQty(ing.quantity);
-    if (qty === null) return ing;
-    return { ...ing, quantity: formatQty(qty * factor) };
-  });
 }
 
 // --- Category filter bar ---
@@ -447,7 +405,6 @@ async function openRecipeModal(id) {
     const r = await api('GET', `/api/recipes/${id}`);
     if (request !== openRequest) return;
     currentRecipe = r;
-    currentServings = r.servings || null;
     renderRecipeView();
   } catch (err) {
     if (request !== openRequest) return;
@@ -456,11 +413,11 @@ async function openRecipeModal(id) {
 }
 
 function renderRecipeView() {
-  modalBody.innerHTML = buildRecipeDetailHTML(currentRecipe, currentServings);
+  modalBody.innerHTML = buildRecipeDetailHTML(currentRecipe);
   CookTicks.apply(modalBody, currentRecipe.id);
 }
 
-function buildRecipeDetailHTML(r, displayServings) {
+function buildRecipeDetailHTML(r) {
   const thumb = r.thumbnail ? `<img class="recipe-detail-thumb" src="${escHtml(r.thumbnail)}" alt="" onerror="this.style.display='none'" />` : '';
   const source = r.source_url ? `<div class="recipe-source">Source: <a href="${escHtml(r.source_url)}" target="_blank" rel="noopener">${escHtml(r.source_url)}</a></div>` : '';
   const summary = r.summary ? `<div class="recipe-summary">${escHtml(r.summary)}</div>` : '';
@@ -468,18 +425,6 @@ function buildRecipeDetailHTML(r, displayServings) {
     `<span class="chip chip-detail" data-cat="${escHtml(c)}">${escHtml(c)}</span>`
   ).join('');
   const catsSection = catChips ? `<div class="recipe-categories">${catChips}</div>` : '';
-
-  // Serving scaler
-  const baseServings = r.servings || null;
-  const showServings = displayServings || baseServings;
-  const servingScaler = showServings ? `
-    <div class="serving-scaler">
-      <span class="serving-label">Serves</span>
-      <button class="serving-btn" data-action="dec">−</button>
-      <span class="serving-count" id="servingCount">${showServings}</span>
-      <button class="serving-btn" data-action="inc">+</button>
-      ${baseServings && displayServings !== baseServings ? `<span class="serving-reset" data-action="reset">(reset to ${baseServings})</span>` : ''}
-    </div>` : '';
 
   // Nutrition strip (or estimate button if absent)
   let nutritionStrip = '';
@@ -501,12 +446,7 @@ function buildRecipeDetailHTML(r, displayServings) {
     nutritionStrip = `<div class="nutrition-estimate-row"><button class="btn btn-ghost btn-sm nutrition-estimate-btn" data-id="${r.id}">Estimate nutrition with AI</button></div>`;
   }
 
-  // Scale ingredients if needed
-  const displayIngredients = (baseServings && displayServings && displayServings !== baseServings)
-    ? scaleIngredients(r.ingredients, baseServings, displayServings)
-    : r.ingredients;
-
-  const ingredients = displayIngredients.map(ing => {
+  const ingredients = Batch.ingredientsOf(r).map(ing => {
     const qty = [ing.quantity, ing.unit].filter(Boolean).join(' ');
     return `<li><span class="ing-qty">${escHtml(qty)}</span><span>${escHtml(ing.name)}</span></li>`;
   }).join('');
@@ -544,7 +484,7 @@ function buildRecipeDetailHTML(r, displayServings) {
       ${source}
       ${catsSection}
       ${summary}
-      ${servingScaler}
+      ${Batch.row(r)}
       ${nutritionStrip}
       <div class="recipe-body-columns">
         <div class="recipe-col-ingredients">
@@ -666,18 +606,6 @@ modalBody.addEventListener('click', async (e) => {
     Overlay.closeAll();
     loadCategoryFilter();
     loadRecipes();
-    return;
-  }
-
-  // Serving scaler
-  const servingBtn = e.target.closest('[data-action]');
-  if (servingBtn && currentRecipe) {
-    const action = servingBtn.dataset.action;
-    const base = currentRecipe.servings;
-    if (action === 'inc') currentServings = (currentServings || base || 4) + 1;
-    if (action === 'dec') currentServings = Math.max(1, (currentServings || base || 4) - 1);
-    if (action === 'reset') currentServings = base;
-    renderRecipeView();
     return;
   }
 
@@ -828,7 +756,6 @@ function bindEditFormEvents() {
         nutrition,
       });
       currentRecipe = recipe;
-      currentServings = currentRecipe.servings || null;
       editSaved = true;
       Overlay.back(); // redraws the recipe
       loadRecipes();
@@ -957,8 +884,9 @@ function closeModal() {
   modal.style.display = 'none';
   document.body.style.overflow = '';
   currentRecipe = null;
-  currentServings = null;
 }
+
+Batch.watch(modalBody, renderRecipeView);
 
 // --- Grocery list ---
 groceryBtn.addEventListener('click', () => {

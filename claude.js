@@ -71,10 +71,11 @@ const GROCERY_PROMPT = `You are a grocery list assistant. You are given numbered
 
 Rules:
 - Merge lines for the same thing, even when worded differently ("1 clove garlic" and "2 garlic cloves, minced" become "3 cloves garlic"). Do not merge different products: garlic powder is not garlic, and green onions are not onions.
-- Add up quantities. "T" means tablespoon and "t" means teaspoon. If amounts can't be added, keep them as separate items.
+- Add up quantities. "T" means tablespoon and "t" means teaspoon. If amounts can't be added, keep them as separate items. Never add numbers with different units: 8 stalks and 1 bunch are not 9 of anything.
+- The amount at the start of a line is the one needed. A note in brackets such as "(3 cloves)" may describe a different batch size.
 - Write each item as something to buy, without preparation notes such as "chopped" or "for serving".
 - A line naming several ingredients ("salt, garlic powder and onion powder") becomes several items, each listing that line number.
-- Every line number must appear in the "lines" of at least one item.
+- Every line number must appear in the "lines" of at least one item. The shopper never sees these numbers, so don't mention them in an item's text.
 - "staple" is true only for salt, pepper, cooking oils, flour, sugar and common dried herbs and spices.
 - Group by section: ${GROCERY_SECTIONS.join(', ')}`;
 
