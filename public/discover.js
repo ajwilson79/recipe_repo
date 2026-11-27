@@ -266,12 +266,13 @@ async function saveRecipe() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to save recipe');
 
+    const { btn, statusEl } = pendingImport;
+    pendingImport = null; // so closeModal() doesn't reset the button
     closeModal();
-    pendingImport.btn.textContent = '✓ Saved';
-    pendingImport.btn.classList.replace('btn-primary', 'btn-ghost');
-    pendingImport.statusEl.textContent = 'Added to your recipes';
-    pendingImport.statusEl.className = 'discover-import-status success';
-    pendingImport = null;
+    btn.textContent = '✓ Saved';
+    btn.classList.replace('btn-primary', 'btn-ghost');
+    statusEl.textContent = 'Added to your recipes';
+    statusEl.className = 'discover-import-status success';
   } catch (err) {
     dmStatus.textContent = err.message;
     dmStatus.className = 'status-message error';
