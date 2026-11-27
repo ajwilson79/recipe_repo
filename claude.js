@@ -117,7 +117,7 @@ async function completeJson({ model = MAIN_MODEL, system, content, schema }) {
 
 // Runs a web search request, resuming when the server pauses a long turn.
 // Returns the content blocks from every part of the turn.
-async function runWebSearch({ prompt, onText }) {
+async function runWebSearch({ prompt, onText, signal }) {
   const messages = [{ role: 'user', content: prompt }];
   const blocks = [];
 
@@ -128,7 +128,7 @@ async function runWebSearch({ prompt, onText }) {
       output_config: { effort: 'low' },
       tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }],
       messages: [...messages],
-    });
+    }, { signal });
     if (onText) stream.on('text', onText);
 
     const message = await stream.finalMessage();
@@ -232,7 +232,7 @@ Label slots naturally for the occasion (e.g. "Night 1", "Monday", "Course 1", et
   });
 }
 
-async function discoverRecipesStreaming(query, onRecipe) {
+async function discoverRecipesStreaming(query, onRecipe, { signal } = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const prompt = `Today's date is ${today}. Search the web for 5 diverse recipes matching: "${query}"
 
@@ -250,6 +250,7 @@ Each line must start with RECIPE: followed immediately by a valid JSON object. U
   let textBuffer = '';
   await runWebSearch({
     prompt,
+    signal,
     onText: (text) => {
       textBuffer += text;
       const lines = textBuffer.split('\n');

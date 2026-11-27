@@ -207,4 +207,13 @@ module.exports = {
   deleteMealPlan(id) {
     return stmts.deleteMealPlan.run(id);
   },
+
+  // Throws if the database can't be read
+  ping() {
+    db.prepare('SELECT 1 FROM recipes LIMIT 1').get();
+  },
+
+  close() {
+    db.close();
+  },
 };

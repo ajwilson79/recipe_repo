@@ -4,7 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
-const { fetchPageContent, fetchThumbnail, parseIngredient, decodeHtmlEntities } = require('./scraper');
+const { fetchPageContent, fetchThumbnail, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
+const { isBlockedUrlError } = require('./url-guard');
 const axios = require('axios');
 const { extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages } = require('./claude');
 
@@ -46,7 +47,7 @@ app.post('/api/recipes/preview', async (req, res) => {
     });
   } catch (err) {
     console.error('Preview error:', err.message);
-    res.status(500).json({ error: err.message || 'Failed to fetch recipe' });
+    res.status(isBlockedUrlError(err) ? 400 : 500).json({ error: err.message || 'Failed to fetch recipe' });
   }
 });
 
@@ -305,7 +306,8 @@ app.get('/api/thumbnail', async (req, res) => {
   try {
     const thumbnail = await fetchThumbnail(url);
     res.json({ thumbnail });
-  } catch {
+  } catch (err) {
+    if (isBlockedUrlError(err)) return res.status(400).json({ error: err.message });
     res.json({ thumbnail: null });
   }
 });
@@ -323,10 +325,15 @@ app.post('/api/discover', async (req, res) => {
 
   const send = (data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
 
+  // Stop the search, and its API cost, if the browser goes away
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+
   try {
-    await discoverRecipesStreaming(query.trim(), (recipe) => send({ recipe }));
+    await discoverRecipesStreaming(query.trim(), (recipe) => send({ recipe }), { signal: controller.signal });
     send({ done: true });
   } catch (err) {
+    if (controller.signal.aborted) return;
     console.error('Discover error:', err.message);
     send({ error: err.message || 'Failed to discover recipes' });
   } finally {
@@ -363,6 +370,12 @@ app.post('/api/grocery-list', async (req, res) => {
   }
 });
 
+// Used by the Docker health check
+app.get('/api/health', (req, res) => {
+  db.ping();
+  res.json({ ok: true });
+});
+
 // Catch-all error handler — ensures Express errors (payload too large, bad JSON, etc.)
 // always return JSON instead of Express's default HTML error page
 app.use((err, req, res, next) => {
@@ -370,11 +383,24 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: err.message || 'Server error' });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, (err) => {
+  if (err) throw err;
   console.log(`Just the Recipe running at http://localhost:${PORT}`);
   backfillCategories();
   cleanEntityText();
 });
+
+// Close everything cleanly when Docker or Ctrl+C stops the app
+async function shutdown() {
+  setTimeout(() => process.exit(1), 8000).unref(); // don't hang if something sticks
+  server.close();
+  server.closeAllConnections();
+  await closeBrowser();
+  db.close();
+  process.exit(0);
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
 
 // Decode any HTML entities that slipped through into stored recipe text
 function cleanEntityText() {

@@ -1,6 +1,6 @@
 const puppeteer = require('puppeteer');
 const cheerio = require('cheerio');
-const axios = require('axios');
+const { assertPublicUrl, safeGet, isBlockedUrlError, BlockedUrlError } = require('./url-guard');
 
 const AXIOS_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -148,51 +148,80 @@ function parsePage(html) {
 }
 
 async function fetchThumbnail(url) {
-  const { data } = await axios.get(url, { headers: AXIOS_HEADERS, timeout: 8000, maxContentLength: 3 * 1024 * 1024 });
+  const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 8000, maxContentLength: 3 * 1024 * 1024 });
   const $ = cheerio.load(data);
   return $('meta[property="og:image"]').attr('content') ||
     $('meta[name="twitter:image"]').attr('content') ||
     null;
 }
 
-// Singleton Puppeteer browser — launched on first use, reused across requests
-let _browser = null;
+// Singleton Puppeteer browser — launched on first use, reused across requests.
+// The launch promise is cached so simultaneous requests share one browser.
+let browserPromise = null;
 
-async function getBrowser() {
-  if (!_browser) {
-    _browser = await puppeteer.launch({
+function getBrowser() {
+  if (!browserPromise) {
+    const launch = puppeteer.launch({
       headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      // server.js closes the browser during shutdown
+      handleSIGINT: false,
+      handleSIGTERM: false,
     });
-    // Clean up on process exit so the browser doesn't become an orphan
-    process.once('exit', () => { try { _browser.close(); } catch {} });
-    process.once('SIGINT', () => { try { _browser.close(); } catch {} process.exit(0); });
-    process.once('SIGTERM', () => { try { _browser.close(); } catch {} process.exit(0); });
+    // Start a fresh browser next time if this one fails to launch or goes away
+    const forget = () => { if (browserPromise === launch) browserPromise = null; };
+    launch.then(browser => browser.once('disconnected', forget), forget);
+    browserPromise = launch;
   }
-  return _browser;
+  return browserPromise;
 }
 
+async function closeBrowser() {
+  const launch = browserPromise;
+  browserPromise = null;
+  if (launch) await launch.then(browser => browser.close()).catch(() => {});
+}
+
+const SKIPPED_RESOURCES = ['image', 'media', 'font', 'stylesheet'];
+
 async function fetchWithPuppeteer(url) {
+  await assertPublicUrl(url);
   const browser = await getBrowser();
   const page = await browser.newPage();
+  let blockedNavigation = false;
   try {
     await page.setUserAgent(AXIOS_HEADERS['User-Agent']);
     await page.setRequestInterception(true);
-    page.on('request', req => {
-      if (['image', 'media', 'font', 'stylesheet'].includes(req.resourceType())) req.abort();
-      else req.continue();
+    page.on('request', async req => {
+      try {
+        if (SKIPPED_RESOURCES.includes(req.resourceType())) return await req.abort();
+        if (!/^(data|blob):/.test(req.url())) {
+          try {
+            await assertPublicUrl(req.url());
+          } catch (err) {
+            if (isBlockedUrlError(err) && req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+              blockedNavigation = true;
+            }
+            return await req.abort('blockedbyclient');
+          }
+        }
+        await req.continue();
+      } catch { /* the page closed while the request was being checked */ }
     });
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 });
+    if (blockedNavigation) throw new BlockedUrlError();
     return await page.content();
+  } catch (err) {
+    throw blockedNavigation ? new BlockedUrlError() : err;
   } finally {
-    await page.close();
+    await page.close().catch(() => {});
   }
 }
 
 async function fetchPageContent(url) {
   // Fast path: try axios first (no browser overhead)
   try {
-    const { data } = await axios.get(url, { headers: AXIOS_HEADERS, timeout: 12000, maxContentLength: 5 * 1024 * 1024 });
+    const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 12000, maxContentLength: 5 * 1024 * 1024 });
     const { $, thumbnail, structuredRecipe } = parsePage(data);
 
     if (structuredRecipe && structuredRecipe.ingredients.length > 0) {
@@ -208,6 +237,7 @@ async function fetchPageContent(url) {
       return { text: truncated, thumbnail, structuredRecipe: null };
     }
   } catch (err) {
+    if (isBlockedUrlError(err)) throw err; // never retry a blocked address in the browser
     console.log(`Axios fast-path failed for ${url}: ${err.message} — falling back to Puppeteer`);
   }
 
@@ -227,4 +257,4 @@ async function fetchPageContent(url) {
   return { text: truncated, thumbnail, structuredRecipe: null };
 }
 
-module.exports = { fetchPageContent, fetchThumbnail, parsePage, parseIngredient, decodeHtmlEntities };
+module.exports = { fetchPageContent, fetchThumbnail, closeBrowser, parsePage, parseIngredient, decodeHtmlEntities };
