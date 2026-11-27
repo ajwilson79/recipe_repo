@@ -2,7 +2,13 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { fetchThumbnail } = require('./scraper');
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-const MODEL = 'claude-sonnet-4-6';
+
+const MAIN_MODEL = 'claude-sonnet-5-5'; // extraction, grocery lists, planning
+const FAST_MODEL = 'claude-haiku-5-5';  // web search and nutrition estimates
+
+// A ceiling, not a target. Thinking counts toward it as well as the reply.
+const MAX_TOKENS = 16000;
+const MAX_SEARCH_CONTINUATIONS = 5;
 
 const CATEGORY_GUIDE = `Choose 2–5 tags from these groups (use the exact strings shown):
 - Meal type: Breakfast, Brunch, Lunch, Dinner, Dessert, Snack, Appetizer, Side Dish, Drink, Sauce & Condiment
@@ -12,122 +18,199 @@ const CATEGORY_GUIDE = `Choose 2–5 tags from these groups (use the exact strin
 - Main ingredient: Chicken, Beef, Pork, Lamb, Seafood, Pasta, Rice, Salad, Soup, Sandwich, Egg, Tofu
 - Occasion: Quick & Easy, Comfort Food, Game Day, Holiday, Meal Prep, Date Night, Weeknight`;
 
-function parseJsonResponse(message) {
-  const raw = message.content[0].text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  return JSON.parse(raw);
+// --- Response schemas (structured outputs) ---
+
+const string = { type: 'string' };
+const integer = { type: 'integer' };
+const nullable = schema => ({ anyOf: [schema, { type: 'null' }] });
+const list = items => ({ type: 'array', items });
+const object = properties => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+const NUTRITION_SCHEMA = object({
+  calories: { ...nullable(string), description: "e.g. '320 kcal'" },
+  protein: { ...nullable(string), description: "e.g. '12g'" },
+  carbs: { ...nullable(string), description: "e.g. '45g'" },
+  fat: { ...nullable(string), description: "e.g. '8g'" },
+  fiber: nullable(string),
+  sugar: nullable(string),
+  sodium: { ...nullable(string), description: "e.g. '580mg'" },
+});
+
+const RECIPE_SCHEMA = object({
+  found: { type: 'boolean', description: 'false if there is no recipe to extract' },
+  title: { ...string, description: 'Recipe name' },
+  summary: { ...string, description: 'One paragraph at most' },
+  servings: nullable({ type: 'number' }),
+  nutrition: nullable(NUTRITION_SCHEMA),
+  ingredients: list(object({ quantity: nullable(string), unit: nullable(string), name: string })),
+  instructions: { ...list(string), description: 'Each step as a complete sentence or short paragraph' },
+  categories: { ...list(string), description: '2-5 category tags' },
+});
+
+const CATEGORIES_SCHEMA = object({ categories: list(string) });
+
+const GROCERY_SECTIONS = ['Produce', 'Dairy', 'Meat & Seafood', 'Pantry', 'Spices & Herbs', 'Bakery', 'Frozen', 'Other'];
+
+const GROCERY_SCHEMA = object({
+  categories: list(object({
+    name: { ...string, enum: GROCERY_SECTIONS },
+    items: { ...list(string), description: "Formatted ingredients, e.g. '3 cups flour'" },
+  })),
+});
+
+const MEAL_PLAN_SCHEMA = object({
+  meals: list(object({
+    slot: { ...string, description: 'Label for this meal, e.g. Night 1, Monday, Meal 1' },
+    recipe_id: integer,
+    recipe_title: string,
+    reason: { ...string, description: '1-2 sentences on why this fits' },
+    estimated_time: { ...string, description: 'Rough prep and cook time' },
+  })),
+  notes: { ...nullable(string), description: 'Plan notes, variety tips, or an explanation of any gap' },
+});
+
+const MATCHES_SCHEMA = object({
+  matches: list(object({
+    recipe_id: integer,
+    recipe_title: string,
+    can_make: { type: 'boolean' },
+    missing: { ...list(string), description: 'Missing ingredient names' },
+    note: { ...string, description: 'One short sentence' },
+  })),
+});
+
+// --- Request helpers ---
+
+// Returns the parsed JSON from a structured-output reply
+function readJson(message) {
+  if (message.stop_reason === 'refusal') throw new Error('Claude declined to handle this request');
+  if (message.stop_reason === 'max_tokens') throw new Error('The reply from Claude was cut off before it finished');
+  // If a fallback model took over, only the blocks after the switch count
+  const switched = message.content.map(b => b.type).lastIndexOf('fallback');
+  const text = message.content.slice(switched + 1).filter(b => b.type === 'text').map(b => b.text).join('');
+  if (!text) throw new Error('Claude returned an empty reply');
+  return JSON.parse(text);
 }
+
+async function completeJson({ model = MAIN_MODEL, system, content, schema }) {
+  const params = {
+    model,
+    max_tokens: MAX_TOKENS,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+    system,
+    messages: [{ role: 'user', content }],
+  };
+
+  // If the main model declines a request, the API retries it on another model.
+  // The fast model has no server-side fallback.
+  const message = model === MAIN_MODEL
+    ? await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+    : await client.messages.create(params);
+
+  return readJson(message);
+}
+
+// Runs a web search request, resuming when the server pauses a long turn.
+// Returns the content blocks from every part of the turn.
+async function runWebSearch({ prompt, onText }) {
+  const messages = [{ role: 'user', content: prompt }];
+  const blocks = [];
+
+  for (let i = 0; i <= MAX_SEARCH_CONTINUATIONS; i++) {
+    const stream = client.messages.stream({
+      model: FAST_MODEL,
+      max_tokens: MAX_TOKENS,
+      output_config: { effort: 'low' },
+      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }],
+      messages: [...messages],
+    });
+    if (onText) stream.on('text', onText);
+
+    const message = await stream.finalMessage();
+    if (message.stop_reason === 'refusal') throw new Error('Claude declined to handle this search');
+    blocks.push(...message.content);
+
+    if (message.stop_reason !== 'pause_turn') break;
+    // The API resumes from the unfinished turn; no extra user message is needed
+    messages.push({ role: 'assistant', content: message.content });
+  }
+
+  return blocks;
+}
+
+const isWebUrl = url => typeof url === 'string' && /^https?:\/\//i.test(url);
+
+// Parses one 'RECIPE:{...}' line of discovery output, or returns null
+function parseRecipeLine(line) {
+  const start = line.indexOf('RECIPE:');
+  if (start === -1) return null;
+  try {
+    const recipe = JSON.parse(line.slice(start + 'RECIPE:'.length).trim());
+    return recipe && recipe.title && isWebUrl(recipe.url) ? recipe : null;
+  } catch {
+    return null; // malformed, skip
+  }
+}
+
+// Distinct page URLs from the web search results in a reply
+function searchResultUrls(blocks) {
+  const urls = blocks
+    .filter(b => b.type === 'web_search_tool_result' && Array.isArray(b.content))
+    .flatMap(b => b.content.map(result => result.url))
+    .filter(isWebUrl);
+  return [...new Set(urls)];
+}
+
+// --- Features ---
 
 async function extractRecipe(pageText, sourceUrl) {
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2048,
-    system: [
-      {
-        type: 'text',
-        text: `You are a recipe extraction assistant. Extract the recipe from the webpage text provided by the user and return ONLY raw JSON — no markdown, no backticks, no code fences, no explanation. Your entire response must be a single JSON object and nothing else.
+  const { found, ...recipe } = await completeJson({
+    system: `You are a recipe extraction assistant. Extract the recipe from the webpage text provided by the user.
 
-The JSON must have exactly these fields:
-{
-  "title": "string — recipe name",
-  "summary": "string — 1 paragraph max, capturing the spirit and appeal of the dish based on what the author wrote, cutting through any lifestyle storytelling",
-  "servings": number or null — number of servings the recipe makes, if stated,
-  "nutrition": {
-    "calories": "string or null — e.g. '320 kcal'",
-    "protein": "string or null — e.g. '12g'",
-    "carbs": "string or null — e.g. '45g'",
-    "fat": "string or null — e.g. '8g'",
-    "fiber": "string or null",
-    "sugar": "string or null",
-    "sodium": "string or null"
-  } or null — only populate if nutrition info is explicitly stated in the text; set to null if absent,
-  "ingredients": [
-    { "quantity": "string or null", "unit": "string or null", "name": "string" }
-  ],
-  "instructions": ["string — each step as a complete sentence or short paragraph"],
-  "categories": ["string — 2-5 category tags. ${CATEGORY_GUIDE}"]
-}
+- The summary captures the spirit and appeal of the dish based on what the author wrote, cutting through any lifestyle storytelling.
+- Give servings only if stated.
+- Only populate nutrition if it is explicitly stated in the text; otherwise set it to null.
+- If you cannot find a recipe in the text, set "found" to false and leave the other fields empty.
 
-If you cannot find a recipe in the text, return: { "error": "No recipe found" }`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Source URL: ${sourceUrl}\n\nWebpage text:\n${pageText}`,
-      },
-    ],
+Categories: ${CATEGORY_GUIDE}`,
+    content: `Source URL: ${sourceUrl}\n\nWebpage text:\n${pageText}`,
+    schema: RECIPE_SCHEMA,
   });
 
-  const parsed = parseJsonResponse(message);
-  if (parsed.error) throw new Error(parsed.error);
-  return parsed;
+  if (!found) throw new Error('No recipe found');
+  return recipe;
 }
 
 async function suggestCategories(title, summary, ingredients = []) {
   const ingredientNames = ingredients.slice(0, 10).map(i => i.name).join(', ');
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 256,
-    system: [
-      {
-        type: 'text',
-        text: `Suggest categories for the recipe provided by the user and return ONLY a raw JSON array of strings — no markdown, no explanation.
+  const { categories } = await completeJson({
+    system: `Suggest categories for the recipe provided by the user.
 
 ${CATEGORY_GUIDE}
 
-Return a JSON array like: ["Dinner", "Grilled", "Pork"]`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Recipe title: ${title}\nSummary: ${summary || '(none)'}\nKey ingredients: ${ingredientNames || '(none)'}`,
-      },
-    ],
+Example: ["Dinner", "Grilled", "Pork"]`,
+    content: `Recipe title: ${title}\nSummary: ${summary || '(none)'}\nKey ingredients: ${ingredientNames || '(none)'}`,
+    schema: CATEGORIES_SCHEMA,
   });
-
-  const parsed = parseJsonResponse(message);
-  return Array.isArray(parsed) ? parsed : [];
+  return categories;
 }
 
 async function generateGroceryList(ingredientStrings) {
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2048,
-    system: [
-      {
-        type: 'text',
-        text: `You are a grocery list assistant. Given a list of raw ingredient strings from multiple recipes, consolidate and categorize them into a final grocery list.
+  return completeJson({
+    system: `You are a grocery list assistant. Given a list of raw ingredient strings from multiple recipes, consolidate and categorize them into a final grocery list.
 
 Rules:
 - Merge duplicates and variants (e.g. "1 clove garlic" + "2 garlic cloves" → "3 garlic cloves")
 - Sum quantities where possible; if units differ and can't be summed, keep them separate
-- Group by category: produce, dairy, meat & seafood, pantry, spices & herbs, bakery, frozen, other
-- Return ONLY raw JSON — no markdown, no backticks, no code fences, no explanation. Your entire response must be a single JSON object and nothing else.
-
-JSON format:
-{
-  "categories": [
-    {
-      "name": "string — category name",
-      "items": ["string — formatted ingredient, e.g. '3 cups flour'"]
-    }
-  ]
-}`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Raw ingredients:\n${ingredientStrings.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
-      },
-    ],
+- Group by category: ${GROCERY_SECTIONS.join(', ')}`,
+    content: `Raw ingredients:\n${ingredientStrings.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+    schema: GROCERY_SCHEMA,
   });
-
-  return parseJsonResponse(message);
 }
 
 async function generateMealPlan(recipes, { mealCount, occasion, prepTime }) {
@@ -138,93 +221,43 @@ async function generateMealPlan(recipes, { mealCount, occasion, prepTime }) {
     categories: JSON.parse(r.categories || '[]'),
   }));
 
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 1024,
-    system: [
-      {
-        type: 'text',
-        text: `You are a meal planning assistant. From the recipe catalog provided by the user, select meals that best fit the given constraints and return ONLY raw JSON — no markdown, no backticks, no explanation.
+  return completeJson({
+    system: `You are a meal planning assistant. From the recipe catalog provided by the user, select meals that best fit the given constraints.
 
 If the catalog has fewer recipes than requested, fill as many slots as possible and explain the gap in "notes".
 Vary the selections — avoid repeating the same cuisine or main ingredient back-to-back where possible.
-Label slots naturally for the occasion (e.g. "Night 1", "Monday", "Course 1", etc.).
-
-Return this exact JSON shape:
-{
-  "meals": [
-    {
-      "slot": "string — label for this meal (e.g. Night 1, Monday, Meal 1)",
-      "recipe_id": number,
-      "recipe_title": "string",
-      "reason": "string — 1-2 sentences on why this fits",
-      "estimated_time": "string — rough prep+cook time"
-    }
-  ],
-  "notes": "string or null — overall plan notes, variety tips, or gap explanation"
-}`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Number of meals: ${mealCount}\nOccasion: ${occasion || 'No special occasion'}\nTime available per meal: ${prepTime || 'No preference'}\n\nRecipe catalog:\n${JSON.stringify(catalog, null, 2)}`,
-      },
-    ],
+Label slots naturally for the occasion (e.g. "Night 1", "Monday", "Course 1", etc.).`,
+    content: `Number of meals: ${mealCount}\nOccasion: ${occasion || 'No special occasion'}\nTime available per meal: ${prepTime || 'No preference'}\n\nRecipe catalog:\n${JSON.stringify(catalog, null, 2)}`,
+    schema: MEAL_PLAN_SCHEMA,
   });
-
-  return parseJsonResponse(message);
 }
 
 async function discoverRecipesStreaming(query, onRecipe) {
-  const userPrompt = `Search the web for 5 diverse recipes matching: "${query}"
+  const today = new Date().toISOString().slice(0, 10);
+  const prompt = `Today's date is ${today}. Search the web for 5 diverse recipes matching: "${query}"
 
 After searching, output EXACTLY 5 lines — one per recipe — in this format with NO other text:
 RECIPE:{"title":"...","url":"https://...","summary":"2 sentences.","main_ingredients":["ing1","ing2","ing3","ing4"],"prep_time":"X minutes","cook_time":"X minutes","difficulty":"Easy"}
 
-Each line must start with RECIPE: followed immediately by a valid JSON object. Use real URLs from actual recipe websites.`;
+Each line must start with RECIPE: followed immediately by a valid JSON object. Use real URLs of individual recipes, taken from your search results.`;
 
-  const messages = [{ role: 'user', content: userPrompt }];
+  const emit = (line) => {
+    const recipe = parseRecipeLine(line);
+    if (recipe) onRecipe(recipe);
+  };
 
-  for (let i = 0; i < 10; i++) {
-    let textBuffer = '';
-
-    const stream = client.messages.stream({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 4096,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-      messages,
-    });
-
-    stream.on('text', (text) => {
+  // A line can arrive in pieces, including across a paused turn
+  let textBuffer = '';
+  await runWebSearch({
+    prompt,
+    onText: (text) => {
       textBuffer += text;
       const lines = textBuffer.split('\n');
       textBuffer = lines.pop() ?? '';
-      for (const line of lines) {
-        const t = line.trim();
-        if (t.startsWith('RECIPE:')) {
-          try { onRecipe(JSON.parse(t.slice(7).trim())); } catch { /* malformed, skip */ }
-        }
-      }
-    });
-
-    const finalMsg = await stream.finalMessage();
-
-    const remaining = textBuffer.trim();
-    if (remaining.startsWith('RECIPE:')) {
-      try { onRecipe(JSON.parse(remaining.slice(7).trim())); } catch {}
-    }
-
-    if (finalMsg.stop_reason === 'end_turn') break;
-
-    if (finalMsg.stop_reason === 'tool_use') {
-      messages.push({ role: 'assistant', content: finalMsg.content });
-      messages.push({ role: 'user', content: 'Please output the 5 RECIPE: lines now.' });
-    } else {
-      break;
-    }
-  }
+      lines.forEach(emit);
+    },
+  });
+  emit(textBuffer);
 }
 
 async function suggestFromIngredients(ingredientsList, recipes) {
@@ -237,139 +270,48 @@ async function suggestFromIngredients(ingredientsList, recipes) {
     })(),
   }));
 
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 1024,
-    system: [
-      {
-        type: 'text',
-        text: `You are a cooking assistant. Given ingredients the user has available and a catalog of their saved recipes, identify which recipes they can make or mostly make.
+  return completeJson({
+    system: `You are a cooking assistant. Given ingredients the user has available and a catalog of their saved recipes, identify which recipes they can make or mostly make.
 
 Rules:
 - "can_make": true if they have ≥80% of the ingredients
 - "can_make": false if they're missing more than 1–2 key ingredients
 - Ignore pantry staples (salt, pepper, oil, water, butter) when checking availability
-- Only include recipes with a reasonable match — skip recipes with no overlap
-
-Return ONLY raw JSON — no markdown, no explanation:
-{
-  "matches": [
-    {
-      "recipe_id": number,
-      "recipe_title": "string",
-      "can_make": true/false,
-      "missing": ["ingredient name"],
-      "note": "1 short sentence"
-    }
-  ]
-}`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Available ingredients: ${ingredientsList.join(', ')}\n\nRecipe catalog:\n${JSON.stringify(catalog, null, 2)}`,
-      },
-    ],
+- Only include recipes with a reasonable match — skip recipes with no overlap`,
+    content: `Available ingredients: ${ingredientsList.join(', ')}\n\nRecipe catalog:\n${JSON.stringify(catalog, null, 2)}`,
+    schema: MATCHES_SCHEMA,
   });
-
-  return parseJsonResponse(message);
 }
 
 async function extractRecipeFromImage(imageData, mediaType) {
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2048,
-    system: [
-      {
-        type: 'text',
-        text: `You are a recipe extraction assistant. Extract the recipe from the image provided by the user and return ONLY raw JSON — no markdown, no backticks, no code fences, no explanation. Your entire response must be a single JSON object and nothing else.
+  const { found, ...recipe } = await completeJson({
+    system: `You are a recipe extraction assistant. Extract the recipe from the image provided by the user.
 
-The JSON must have exactly these fields:
-{
-  "title": "string — recipe name",
-  "summary": "string — 1 paragraph max describing the dish",
-  "servings": number or null,
-  "nutrition": {
-    "calories": "string or null",
-    "protein": "string or null",
-    "carbs": "string or null",
-    "fat": "string or null",
-    "fiber": "string or null",
-    "sugar": "string or null",
-    "sodium": "string or null"
-  } or null,
-  "ingredients": [
-    { "quantity": "string or null", "unit": "string or null", "name": "string" }
-  ],
-  "instructions": ["string — each step as a complete sentence or short paragraph"],
-  "categories": ["string — 2-5 category tags. ${CATEGORY_GUIDE}"]
-}
+- The summary is one paragraph at most, describing the dish.
+- Only populate nutrition if it is shown in the image; otherwise set it to null.
+- If the image does not contain a recipe, set "found" to false and leave the other fields empty.
+- Transcribe all text exactly as written, including any handwritten notes or annotations.
 
-If the image does not contain a recipe, return: { "error": "No recipe found" }
-Transcribe all text exactly as written, including any handwritten notes or annotations.`,
-        cache_control: { type: 'ephemeral' },
-      },
+Categories: ${CATEGORY_GUIDE}`,
+    content: [
+      { type: 'image', source: { type: 'base64', media_type: mediaType, data: imageData } },
+      { type: 'text', text: 'Please extract the recipe from this image.' },
     ],
-    messages: [
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'image',
-            source: { type: 'base64', media_type: mediaType, data: imageData },
-          },
-          {
-            type: 'text',
-            text: 'Please extract the recipe from this image.',
-          },
-        ],
-      },
-    ],
+    schema: RECIPE_SCHEMA,
   });
 
-  const parsed = parseJsonResponse(message);
-  if (parsed.error) throw new Error(parsed.error);
-  return parsed;
+  if (!found) throw new Error('No recipe found');
+  return recipe;
 }
 
 async function searchWebForImages(title) {
-  const messages = [{
-    role: 'user',
-    content: `Search the web for "${title} recipe" and output ONLY a raw JSON array of up to 5 recipe page URLs from the results — pages likely to have a good food photo. No markdown, no explanation, just the JSON array.`,
-  }];
-
-  for (let i = 0; i < 8; i++) {
-    const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 512,
-      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-      messages,
-    });
-
-    if (response.stop_reason === 'end_turn') {
-      const text = response.content.find(b => b.type === 'text')?.text?.trim() ?? '';
-      try {
-        const urls = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-        if (Array.isArray(urls) && urls.length > 0) {
-          const thumbs = await Promise.all(
-            urls.slice(0, 5).map(url => fetchThumbnail(url).catch(() => null))
-          );
-          return thumbs.filter(Boolean);
-        }
-      } catch {}
-      return [];
-    }
-
-    if (response.stop_reason === 'tool_use') {
-      messages.push({ role: 'assistant', content: response.content });
-      messages.push({ role: 'user', content: 'Now output the JSON array of URLs.' });
-    } else {
-      break;
-    }
-  }
-  return [];
+  const blocks = await runWebSearch({
+    prompt: `Search the web once for "${title} recipe", looking for recipe pages likely to have a good food photo. Then reply with only the word "done".`,
+  });
+  const thumbs = await Promise.all(
+    searchResultUrls(blocks).slice(0, 5).map(url => fetchThumbnail(url).catch(() => null))
+  );
+  return thumbs.filter(Boolean);
 }
 
 async function estimateNutrition(ingredients, servings) {
@@ -377,36 +319,18 @@ async function estimateNutrition(ingredients, servings) {
     [i.quantity, i.unit, i.name].filter(Boolean).join(' ')
   ).join('\n');
 
-  const message = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 512,
-    system: [
-      {
-        type: 'text',
-        text: `You are a nutrition estimation assistant. Given a list of recipe ingredients and serving count, estimate the per-serving nutritional values and return ONLY raw JSON — no markdown, no explanation.
+  return completeJson({
+    model: FAST_MODEL,
+    system: `You are a nutrition estimation assistant. Given a list of recipe ingredients and serving count, estimate the per-serving nutritional values.
 
-Return exactly this shape (all values as strings with units, or null if you cannot reasonably estimate):
-{
-  "calories": "string or null — e.g. '420 kcal'",
-  "protein": "string or null — e.g. '28g'",
-  "carbs": "string or null — e.g. '35g'",
-  "fat": "string or null — e.g. '14g'",
-  "fiber": "string or null — e.g. '4g'",
-  "sugar": "string or null — e.g. '6g'",
-  "sodium": "string or null — e.g. '580mg'"
-}`,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [
-      {
-        role: 'user',
-        content: `Servings: ${servings || 'unknown (estimate for 1 serving of the full recipe)'}\n\nIngredients:\n${ingredientList}`,
-      },
-    ],
+Give all values as strings with units (e.g. '420 kcal', '28g', '580mg'), or null if you cannot reasonably estimate.`,
+    content: `Servings: ${servings || 'unknown (estimate for 1 serving of the full recipe)'}\n\nIngredients:\n${ingredientList}`,
+    schema: NUTRITION_SCHEMA,
   });
-
-  return parseJsonResponse(message);
 }
 
-module.exports = { extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList, discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages };
+module.exports = {
+  extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList,
+  discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages,
+  readJson, parseRecipeLine, searchResultUrls,
+};

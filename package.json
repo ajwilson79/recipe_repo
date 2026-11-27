@@ -21,7 +21,7 @@
   },
   "homepage": "https://github.com/ajwilson79/recipe_repo#readme",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.92.0",
+    "@anthropic-ai/sdk": "^1.14.0",
     "axios": "^1.15.0",
     "better-sqlite3": "^13.2.0",
     "cheerio": "^1.2.0",
