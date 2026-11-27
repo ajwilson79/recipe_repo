@@ -273,7 +273,27 @@ async function fetchWithPuppeteer(url, { waitUntil = 'networkidle2', timeout = 4
   }
 }
 
+const MIN_TEXT = 200; // less than this can't be a recipe
+const MAX_TEXT = 8000;
+
+// The page's readable text. A page that fits is sent whole. A longer one is
+// narrowed to the first part holding a real amount of text, because sites also
+// give small menus and labels names like "content" and "recipe".
+function pageText($) {
+  $('script, style, nav, footer, header, iframe, .ad, .ads, .advertisement, .social-share, .comments').remove();
+  const read = el => $(el).text().replace(/\s+/g, ' ').trim();
+  const whole = read($('body'));
+  if (whole.length <= MAX_TEXT) return whole;
+  const part = $('article, main, [class*="recipe"], [class*="content"]').toArray()
+    .map(read).find(text => text.length >= 500);
+  const text = part || whole;
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...` : text;
+}
+
 async function fetchPageContent(url) {
+  // Text from the first request that may be missing parts added by JavaScript
+  let partial = null;
+
   // Fast path: try axios first (no browser overhead)
   try {
     const { data } = await safeGet(url, { headers: AXIOS_HEADERS, timeout: 12000, maxContentLength: 5 * 1024 * 1024 });
@@ -284,12 +304,11 @@ async function fetchPageContent(url) {
     }
 
     // No JSON-LD but we have HTML — extract text for Claude to parse
-    $('script, style, nav, footer, header, iframe, .ad, .ads, .advertisement, .social-share, .comments').remove();
-    const mainEl = $('article, main, [class*="recipe"], [class*="content"]').first();
-    const textContent = (mainEl.length ? mainEl : $('body')).text().replace(/\s+/g, ' ').trim();
-    if (textContent.length > 200) {
-      const truncated = textContent.length > 8000 ? textContent.slice(0, 8000) + '...' : textContent;
-      return { text: truncated, thumbnail, structuredRecipe: null };
+    const text = pageText($);
+    if (text.length >= MIN_TEXT) {
+      const result = { text, thumbnail, structuredRecipe: null };
+      if (/ingredient/i.test(text)) return result;
+      partial = result;
     }
   } catch (err) {
     if (isBlockedUrlError(err)) throw err; // never retry a blocked address in the browser
@@ -297,22 +316,27 @@ async function fetchPageContent(url) {
   }
 
   // Puppeteer fallback for JS-rendered pages or blocked requests
-  const html = await fetchWithPuppeteer(url);
+  let html;
+  try {
+    html = await fetchWithPuppeteer(url);
+  } catch (err) {
+    if (partial && !isBlockedUrlError(err)) return partial;
+    throw err;
+  }
   const { $, thumbnail, structuredRecipe } = parsePage(html, url);
 
   if (structuredRecipe && structuredRecipe.ingredients.length > 0) {
     return { text: null, thumbnail, structuredRecipe };
   }
 
-  $('script, style, nav, footer, header, iframe, .ad, .ads, .advertisement, .social-share, .comments').remove();
-  const mainEl = $('article, main, [class*="recipe"], [class*="content"]').first();
-  const textContent = (mainEl.length ? mainEl : $('body')).text().replace(/\s+/g, ' ').trim();
-  const truncated = textContent.length > 8000 ? textContent.slice(0, 8000) + '...' : textContent;
-
-  return { text: truncated, thumbnail, structuredRecipe: null };
+  const text = pageText($);
+  if (text.length >= MIN_TEXT) return { text, thumbnail, structuredRecipe: null };
+  if (partial) return partial;
+  // Asked to read an empty page, the AI could only guess
+  throw new Error("Couldn't find any recipe text on that page. Try Upload recipe photo instead.");
 }
 
 module.exports = {
   fetchPageContent, fetchPageImages, fetchThumbnail, closeBrowser, limiter,
-  parsePage, parseIngredient, decodeHtmlEntities,
+  parsePage, pageText, parseIngredient, decodeHtmlEntities,
 };
