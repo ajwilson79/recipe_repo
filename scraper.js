@@ -150,7 +150,7 @@ let _browser = null;
 async function getBrowser() {
   if (!_browser) {
     _browser = await puppeteer.launch({
-      headless: 'new',
+      headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });
     // Clean up on process exit so the browser doesn't become an orphan
