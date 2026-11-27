@@ -14,9 +14,10 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true \
 
 WORKDIR /app
 
-# better-sqlite3 ships prebuilt binaries, so no compiler is needed
+# No dependency needs an install script here: better-sqlite3 ships prebuilt
+# binaries (so no compiler is needed) and Chromium comes from the system
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 COPY . .
 
