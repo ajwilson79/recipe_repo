@@ -11,7 +11,14 @@ const { extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPl
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Uploaded photos live beside the database so they survive container updates
+const UPLOADS_DIR = process.env.DATA_DIR
+  ? path.join(process.env.DATA_DIR, 'uploads')
+  : path.join(__dirname, 'public', 'uploads');
+
 app.use(express.json({ limit: '10mb' }));
+// Falls through to public/ for images that are not in UPLOADS_DIR
+app.use('/uploads', express.static(UPLOADS_DIR));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Preview a recipe URL — scrapes and extracts but does NOT save
@@ -186,11 +193,10 @@ app.post('/api/recipes/:id/upload-thumbnail', (req, res) => {
   const ext = EXT[mediaType];
   if (!ext) return res.status(400).json({ error: 'Unsupported image type. Use JPEG, PNG, WebP, or GIF.' });
 
-  const uploadsDir = path.join(__dirname, 'public', 'uploads');
-  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
   const filename = `${crypto.randomUUID()}.${ext}`;
-  fs.writeFileSync(path.join(uploadsDir, filename), Buffer.from(imageData, 'base64'));
+  fs.writeFileSync(path.join(UPLOADS_DIR, filename), Buffer.from(imageData, 'base64'));
 
   db.updateThumbnail(id, `/uploads/${filename}`);
   res.json(db.getRecipeById(id));
