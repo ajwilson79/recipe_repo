@@ -4,8 +4,6 @@ const discoverBtn = document.getElementById('discoverBtn');
 const discoverStatus = document.getElementById('discoverStatus');
 const discoverResults = document.getElementById('discoverResults');
 const discoverModal = document.getElementById('discoverModal');
-const discoverModalClose = document.getElementById('discoverModalClose');
-const discoverModalBackdrop = document.getElementById('discoverModalBackdrop');
 const discoverModalBody = document.getElementById('discoverModalBody');
 
 const DIFFICULTY_CLASS = { Easy: 'difficulty-easy', Medium: 'difficulty-medium', Hard: 'difficulty-hard' };
@@ -169,6 +167,7 @@ async function startImport(recipe, btn, statusEl) {
 function showReviewModal() {
   renderModalBody();
   discoverModal.style.display = 'flex';
+  Overlay.open({ close: closeModal });
 }
 
 function renderModalBody() {
@@ -251,7 +250,7 @@ function renderModalBody() {
     if (e.key === 'Enter') { e.preventDefault(); addCustomCategory(); }
   });
   document.getElementById('dmSave').addEventListener('click', saveRecipe);
-  document.getElementById('dmCancel').addEventListener('click', closeModal);
+  document.getElementById('dmCancel').addEventListener('click', () => Overlay.back());
 }
 
 function addCustomCategory() {
@@ -285,8 +284,8 @@ async function saveRecipe() {
     if (!res.ok) throw new Error(data.error || 'Failed to save recipe');
 
     const { btn, statusEl } = pendingImport;
-    pendingImport = null; // so closeModal() doesn't reset the button
-    closeModal();
+    pendingImport = null; // so closing doesn't reset the button
+    Overlay.back();
     btn.textContent = '✓ Saved';
     btn.classList.replace('btn-primary', 'btn-ghost');
     statusEl.textContent = 'Added to your recipes';
@@ -308,10 +307,6 @@ function closeModal() {
     pendingImport = null;
   }
 }
-
-discoverModalClose.addEventListener('click', closeModal);
-discoverModalBackdrop.addEventListener('click', closeModal);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 // --- Search with SSE streaming ---
 discoverForm.addEventListener('submit', async (e) => {

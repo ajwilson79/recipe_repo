@@ -39,7 +39,6 @@ const photoInput = document.getElementById('photoInput');
 const selectionHint = document.getElementById('selectionHint');
 const modal = document.getElementById('modal');
 const modalBody = document.getElementById('modalBody');
-const modalClose = document.getElementById('modalClose');
 
 // --- API helpers ---
 async function api(method, path, body) {
@@ -266,28 +265,13 @@ photoInput.addEventListener('change', async () => {
   if (!file) return;
   photoInput.value = '';
 
-  if (file.size > 5 * 1024 * 1024) {
-    setStatus('error', 'Image must be under 5 MB.');
-    return;
-  }
-
   setStatus('loading', '<span class="spinner"></span>Reading recipe from photo…');
   importBtn.disabled = true;
   photoImportBtn.disabled = true;
   reviewPanel.style.display = 'none';
 
   try {
-    const imageData = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(',')[1]); // strip data URL prefix
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-
-    const { recipe, existingCategories } = await api('POST', '/api/recipes/preview-image', {
-      imageData,
-      mediaType: file.type,
-    });
+    const { recipe, existingCategories } = await api('POST', '/api/recipes/preview-image', await prepareImage(file));
 
     pendingRecipe = recipe;
     pendingCategories = [...(recipe.categories || [])];
@@ -451,22 +435,29 @@ recipeGrid.addEventListener('click', async (e) => {
 });
 
 // --- Recipe detail modal ---
+let openRequest = 0; // ignores answers for a window that has since closed
+
 async function openRecipeModal(id) {
+  const request = ++openRequest;
   modalBody.innerHTML = '<div style="text-align:center;padding:2rem"><span class="spinner"></span> Loading…</div>';
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
+  Overlay.open({ close: closeModal });
   try {
     const r = await api('GET', `/api/recipes/${id}`);
+    if (request !== openRequest) return;
     currentRecipe = r;
     currentServings = r.servings || null;
     renderRecipeView();
   } catch (err) {
+    if (request !== openRequest) return;
     modalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
   }
 }
 
 function renderRecipeView() {
   modalBody.innerHTML = buildRecipeDetailHTML(currentRecipe, currentServings);
+  CookTicks.apply(modalBody, currentRecipe.id);
 }
 
 function buildRecipeDetailHTML(r, displayServings) {
@@ -672,7 +663,7 @@ modalBody.addEventListener('click', async (e) => {
   const detailChip = e.target.closest('.chip-detail');
   if (detailChip) {
     activeCategory = detailChip.dataset.cat;
-    closeModal();
+    Overlay.closeAll();
     loadCategoryFilter();
     loadRecipes();
     return;
@@ -698,8 +689,7 @@ modalBody.addEventListener('click', async (e) => {
 
   // Edit button
   if (e.target.closest('.recipe-edit-btn')) {
-    modalBody.innerHTML = buildRecipeEditHTML(currentRecipe);
-    bindEditFormEvents();
+    showEditForm();
     return;
   }
 
@@ -754,6 +744,24 @@ modalBody.addEventListener('click', async (e) => {
   }
 });
 
+// Everything typed into the edit form, to tell whether it has changed
+const editSnapshot = () => [
+  ...modalBody.querySelectorAll('#recipeEditForm input, #recipeEditForm textarea'),
+].map(field => field.value).join('\u0000') + modalBody.querySelector('#editCatChips')?.textContent;
+
+let editSaved = false;
+
+function showEditForm() {
+  modalBody.innerHTML = buildRecipeEditHTML(currentRecipe);
+  bindEditFormEvents();
+  editSaved = false;
+  const original = editSnapshot();
+  Overlay.open({
+    close: renderRecipeView,
+    canClose: () => editSaved || editSnapshot() === original || confirm('Discard your changes?'),
+  });
+}
+
 function bindEditFormEvents() {
   // Remove category chip
   document.getElementById('editCatChips')?.addEventListener('click', (e) => {
@@ -781,9 +789,7 @@ function bindEditFormEvents() {
   catInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCat(); } });
 
   // Cancel
-  document.getElementById('editCancelBtn')?.addEventListener('click', () => {
-    renderRecipeView();
-  });
+  document.getElementById('editCancelBtn')?.addEventListener('click', () => Overlay.back());
 
   // Save
   document.getElementById('editSaveBtn')?.addEventListener('click', async () => {
@@ -823,7 +829,8 @@ function bindEditFormEvents() {
       });
       currentRecipe = recipe;
       currentServings = currentRecipe.servings || null;
-      renderRecipeView();
+      editSaved = true;
+      Overlay.back(); // redraws the recipe
       loadRecipes();
       loadCategoryFilter();
     } catch (err) {
@@ -851,20 +858,12 @@ function wireImagePickerUpload(id) {
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { alert('Image must be under 5 MB.'); return; }
-
     uploadBtn.disabled = true;
     uploadBtn.innerHTML = '<span class="spinner"></span>';
 
     try {
-      const imageData = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(',')[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      currentRecipe = await api('POST', `/api/recipes/${id}/upload-thumbnail`, { imageData, mediaType: file.type });
-      renderRecipeView();
+      currentRecipe = await api('POST', `/api/recipes/${id}/upload-thumbnail`, await prepareImage(file));
+      Overlay.back(); // leaves the photo picker
       loadRecipes();
     } catch (err) {
       uploadBtn.disabled = false;
@@ -875,6 +874,8 @@ function wireImagePickerUpload(id) {
 }
 
 async function renderImagePicker(id) {
+  let open = true;
+  Overlay.open({ close: () => { open = false; renderRecipeView(); } });
   modalBody.innerHTML = `
     <div class="image-picker">
       <div class="image-picker-header">
@@ -884,11 +885,12 @@ async function renderImagePicker(id) {
       ${IMAGE_PICKER_UPLOAD_HTML}
       <div class="image-picker-loading"><span class="spinner"></span> Searching the web and stock photos…</div>
     </div>`;
-  document.getElementById('imagePickerBack').addEventListener('click', renderRecipeView);
+  document.getElementById('imagePickerBack').addEventListener('click', () => Overlay.back());
   wireImagePickerUpload(id);
 
   try {
     const { images } = await api('POST', `/api/recipes/${id}/find-images`);
+    if (!open) return;
     const webImages = images.filter(i => i.source === 'web');
     const stockImages = images.filter(i => i.source === 'stock');
 
@@ -917,7 +919,7 @@ async function renderImagePicker(id) {
         ${resultsHTML}
       </div>`;
 
-    document.getElementById('imagePickerBack').addEventListener('click', renderRecipeView);
+    document.getElementById('imagePickerBack').addEventListener('click', () => Overlay.back());
     wireImagePickerUpload(id);
 
     modalBody.querySelectorAll('.image-picker-item').forEach(btn => {
@@ -926,7 +928,7 @@ async function renderImagePicker(id) {
         btn.classList.add('image-picker-item-selected');
         try {
           currentRecipe = await api('PATCH', `/api/recipes/${id}/thumbnail`, { thumbnail: btn.dataset.url });
-          renderRecipeView();
+          Overlay.back();
           loadRecipes();
         } catch (err) {
           btn.classList.remove('image-picker-item-selected');
@@ -935,6 +937,7 @@ async function renderImagePicker(id) {
       });
     });
   } catch (err) {
+    if (!open) return;
     modalBody.innerHTML = `
       <div class="image-picker">
         <div class="image-picker-header">
@@ -944,21 +947,18 @@ async function renderImagePicker(id) {
         ${IMAGE_PICKER_UPLOAD_HTML}
         <p style="color:var(--danger);text-align:center;padding:2rem">${escHtml(err.message)}</p>
       </div>`;
-    document.getElementById('imagePickerBack').addEventListener('click', renderRecipeView);
+    document.getElementById('imagePickerBack').addEventListener('click', () => Overlay.back());
     wireImagePickerUpload(id);
   }
 }
 
 function closeModal() {
+  openRequest++;
   modal.style.display = 'none';
   document.body.style.overflow = '';
   currentRecipe = null;
   currentServings = null;
 }
-
-modalClose.addEventListener('click', closeModal);
-modal.querySelector('.modal-backdrop').addEventListener('click', closeModal);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 // --- Grocery list ---
 groceryBtn.addEventListener('click', () => {

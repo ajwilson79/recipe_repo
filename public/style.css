@@ -1981,6 +1981,15 @@ mark {
   margin-bottom: 1.25rem;
 }
 
+/* Cooking mode */
+.cook-hint { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem; }
+.cook-clear { margin-bottom: 0.75rem; }
+.cook-clear[hidden] { display: none; }
+.recipe-detail li[role="button"] { cursor: pointer; touch-action: manipulation; }
+.recipe-detail li.ticked { color: var(--text-muted); text-decoration: line-through; }
+.recipe-detail li.ticked .ing-qty { text-decoration: line-through; }
+.instructions-list li.ticked::before { opacity: 0.45; }
+
 /* Cook log */
 .cook-log {
   display: flex;
@@ -2298,7 +2307,8 @@ mark {
 /* Print styles */
 @media print {
   header, .import-section, .modal-close, .app-version,
-  .list-status, .list-offer, .list-add, .list-tools, .list-remove, .list-notice { display: none; }
+  .list-status, .list-offer, .list-add, .list-tools, .list-remove, .list-notice,
+  .cook-hint, .cook-clear { display: none; }
   .list-row { min-height: 0; padding: 0.25rem 0; }
   .modal-backdrop { display: none; }
   .modal-content { box-shadow: none; max-width: 100%; }
@@ -2341,6 +2351,19 @@ mark {
     overflow-y: auto;
   }
   .modal-wide { max-width: 100%; }
+  /* A handle showing the window can be dragged down */
+  .modal-content::before {
+    content: '';
+    position: absolute;
+    top: 0.5rem;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    background: var(--border-hover);
+    border-radius: var(--radius-pill);
+  }
+  .modal-content { overscroll-behavior: contain; }
 
   /* Recipe detail — stack title and action buttons */
   .recipe-detail-title-row { flex-direction: column; align-items: flex-start; }

@@ -19,8 +19,6 @@ const regenerateBtn = document.getElementById('regenerateBtn');
 const groceryListBtn = document.getElementById('groceryListBtn');
 const recipeModal = document.getElementById('recipeModal');
 const recipeModalBody = document.getElementById('recipeModalBody');
-const recipeModalClose = document.getElementById('recipeModalClose');
-const recipeModalBackdrop = document.getElementById('recipeModalBackdrop');
 const saveStatus = document.getElementById('saveStatus');
 const savedPlansSection = document.getElementById('savedPlansSection');
 const noSavedPlans = document.getElementById('noSavedPlans');
@@ -303,14 +301,21 @@ savedPlansGrid.addEventListener('click', (e) => {
 });
 
 // --- Recipe detail modal ---
+let openRequest = 0; // ignores answers for a window that has since closed
+
 async function openRecipeModal(id) {
+  const request = ++openRequest;
+  Overlay.open({ close: closeRecipeModal });
   recipeModalBody.innerHTML = '<div style="text-align:center;padding:2rem"><span class="spinner"></span> Loading…</div>';
   recipeModal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   try {
     const r = await api('GET', `/api/recipes/${id}`);
+    if (request !== openRequest) return;
     recipeModalBody.innerHTML = buildRecipeDetailHTML(r);
+    CookTicks.apply(recipeModalBody, r.id);
   } catch (err) {
+    if (request !== openRequest) return;
     recipeModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
   }
 }
@@ -342,13 +347,11 @@ function buildRecipeDetailHTML(r) {
 }
 
 function closeRecipeModal() {
+  openRequest++;
   recipeModal.style.display = 'none';
   document.body.style.overflow = '';
 }
 
-recipeModalClose.addEventListener('click', closeRecipeModal);
-recipeModalBackdrop.addEventListener('click', closeRecipeModal);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRecipeModal(); });
 
 // --- Grocery list ---
 groceryListBtn.addEventListener('click', () => {
