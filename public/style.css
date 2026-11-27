@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Nunito+Sans:wght@300;400;600;700&display=swap');
+/* Fonts are loaded by theme.js; colours and shapes are defined in themes.css */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -26,13 +26,38 @@ header {
   align-items: center;
   justify-content: space-between;
   height: 68px;
+  gap: 0.5rem;
 }
 
 .header-actions {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+  margin-left: auto;
 }
+
+header .btn-ghost { color: var(--header-text); border-color: var(--header-control-border); }
+header .btn-ghost:hover { background: var(--header-hover); }
+
+.theme-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--header-text);
+}
+.theme-picker select {
+  padding: 0.5rem 0.6rem;
+  border: var(--line) solid var(--header-control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.theme-picker option { background: var(--surface); color: var(--text); }
 
 /* Floating selection action bar */
 .selection-bar {
@@ -1294,6 +1319,7 @@ mark {
 
 .plan-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -1632,7 +1658,7 @@ mark {
 .discover-meta-item strong { color: var(--text); font-weight: 600; }
 
 .discover-difficulty { font-weight: 700; color: var(--text-muted); }
-.difficulty-easy { color: var(--primary); }
+.difficulty-easy { color: var(--easy); }
 .difficulty-medium { color: var(--medium); }
 .difficulty-hard { color: var(--danger); }
 
@@ -2222,9 +2248,13 @@ mark {
 }
 
 @media (max-width: 600px) {
-  /* Header — prevent overflow on narrow phones */
+  /* Header — title and theme picker on one line, page buttons below */
   header { padding: 0 1rem; }
-  .header-inner { gap: 0.5rem; }
+  .header-inner { height: auto; padding: 0.5rem 0; flex-wrap: wrap; }
+  .theme-picker { order: 2; margin-left: auto; }
+  .theme-picker span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .theme-picker select { padding: 0.35rem 0.4rem; font-size: 0.8rem; }
+  .header-actions { order: 3; width: 100%; flex-wrap: wrap; justify-content: flex-end; }
   h1 { font-size: 1.1rem; }
   .header-actions .btn-ghost { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
 
@@ -2240,7 +2270,8 @@ mark {
   .import-section form { flex-direction: column; }
 
   /* Search bar */
-  .search-section { flex-direction: column; }
+  .search-section { flex-direction: column; align-items: stretch; }
+  .search-input-wrap { flex: none; }
   .sort-select { width: 100%; }
 
   /* Modal — slide up as a bottom sheet */

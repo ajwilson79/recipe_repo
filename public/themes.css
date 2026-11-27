@@ -22,6 +22,7 @@
   --danger: #c0392b;
   --danger-hover: #96281b;
   --on-danger: #fff;
+  --easy: #2d6a4f;
   --medium: #b36200;
 
   /* Pale accent areas: chips, summaries, nutrition */
@@ -45,6 +46,9 @@
   --header-bg: #ffffff;
   --header-border: #e2ddd8;
   --header-title: #2d6a4f;
+  --header-text: #1a1a1a;
+  --header-control-border: #e2ddd8;
+  --header-hover: #f7f5f2;
   --header-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0,0,0,0.06);
 
   /* Selection bar */
@@ -104,4 +108,415 @@
   --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
   --font-body: 'Nunito Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --tagline-style: italic;
+}
+
+/* ------------------------------------------------------------------ Evening
+   Dark blue-slate, like the kitchen cabinets, with the teal of JeTeR's eyes */
+[data-theme="evening"] {
+  color-scheme: dark;
+
+  --bg: #121a22;
+  --surface: #1c2732;
+  --border: #2f3e4c;
+  --border-hover: #46596b;
+  --text: #e6edf2;
+  --text-muted: #9db0bf;
+
+  --primary: #5cc8c0;
+  --primary-hover: #7fd9d2;
+  --on-primary: #0d1b1e;
+  --secondary: #8fb0e8;
+  --secondary-hover: #aac4f0;
+  --on-secondary: #0f1a2e;
+  --danger: #ff8a80;
+  --danger-hover: #ffa59e;
+  --on-danger: #2a0b08;
+  --easy: #7fd6a0;
+  --medium: #f0b35a;
+
+  --tint: #1f3a40;
+  --tint-border: #2f545a;
+  --tint-strong: #28494f;
+  --tint-strong-border: #3d6a70;
+  --on-tint: #c4f1ed;
+  --panel-tint: #1e343b;
+  --panel-text: #d3e8e6;
+  --match-bg: #1d3036;
+  --neutral-bg: #2a3845;
+
+  --mark-bg: #5c5320;
+  --warn-bg: #3a3117;
+  --warn-text: #f3d27a;
+  --warn-border: #6e5a1e;
+
+  --header-bg: rgba(18,26,34,0.82);
+  --header-border: #2f3e4c;
+  --header-title: #5cc8c0;
+  --header-text: #e6edf2;
+  --header-control-border: #3a4b5b;
+  --header-hover: #1c2732;
+  --header-shadow: 0 6px 24px rgba(0,0,0,0.35);
+
+  --bar-bg: #26333f;
+  --bar-text: #e6edf2;
+  --bar-border: rgba(255,255,255,0.25);
+  --bar-hover: rgba(255,255,255,0.08);
+
+  --placeholder-bg: #1f313a;
+  --placeholder-glow: rgba(92,200,192,0.08);
+  --placeholder-ink: rgba(92,200,192,0.45);
+  --badge-bg: #5cc8c0;
+  --overlay: rgba(4,8,12,0.72);
+  --skeleton: #26333f;
+  --skeleton-shine: #32424f;
+
+  --hero-gradient: linear-gradient(120deg, #0a1218 0%, #122833 50%, #1d4a52 100%);
+  --hero-glow: rgba(92,200,192,0.22);
+  --hero-glow-2: rgba(143,176,232,0.1);
+  --hero-accent: #7fd9d2;
+  --hero-ring: rgba(127,217,210,0.25);
+  --hero-button-bg: #5cc8c0;
+  --hero-button-text: #0d1b1e;
+  --hero-button-hover: #7fd9d2;
+  --photo-filter: brightness(0.82) saturate(0.95);
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-media: 12px;
+  --radius: 14px;
+  --radius-tile: 16px;
+  --radius-lg: 20px;
+  --radius-sheet: 22px;
+
+  --ring: rgba(92,200,192,0.3);
+  --shadow: 0 4px 18px rgba(0,0,0,0.35);
+  --shadow-hover: 0 12px 36px rgba(0,0,0,0.5);
+  --shadow-modal: 0 30px 90px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.07);
+  --shadow-primary: 0 2px 10px rgba(92,200,192,0.22);
+  --shadow-primary-hover: 0 5px 18px rgba(92,200,192,0.32);
+  --shadow-secondary: 0 2px 10px rgba(143,176,232,0.2);
+  --shadow-secondary-hover: 0 5px 18px rgba(143,176,232,0.3);
+  --shadow-chip: 0 2px 10px rgba(92,200,192,0.25);
+
+  --font-display: 'Newsreader', Georgia, serif;
+  --font-body: 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+[data-theme="evening"] header { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+/* --------------------------------------------------------------- Smokehouse
+   Charcoal and paprika amber: square edges, heavy lines, solid shadows */
+[data-theme="smokehouse"] {
+  color-scheme: dark;
+
+  --bg: #1b1614;
+  --surface: #28201c;
+  --border: #4a3930;
+  --border-hover: #7a5a45;
+  --text: #f1e6da;
+  --text-muted: #bca995;
+
+  --primary: #e59135;
+  --primary-hover: #f2a954;
+  --on-primary: #1d1007;
+  --secondary: #e8846b;
+  --secondary-hover: #f09d88;
+  --on-secondary: #220c06;
+  --danger: #ff7b6e;
+  --danger-hover: #ff978d;
+  --on-danger: #26070a;
+  --easy: #a9c46c;
+  --medium: #e8c15a;
+
+  --tint: #3a2a1c;
+  --tint-border: #5c4126;
+  --tint-strong: #4a3421;
+  --tint-strong-border: #7a552c;
+  --on-tint: #ffd9a8;
+  --panel-tint: #33261d;
+  --panel-text: #f0dcc6;
+  --match-bg: #31271b;
+  --neutral-bg: #3a2f29;
+
+  --mark-bg: #6b4a12;
+  --warn-bg: #3d2f14;
+  --warn-text: #f5cf77;
+  --warn-border: #7a5d1f;
+
+  --header-bg: #120e0c;
+  --header-border: #e59135;
+  --header-title: #e59135;
+  --header-text: #f1e6da;
+  --header-control-border: #5c4638;
+  --header-hover: #28201c;
+  --header-shadow: none;
+
+  --bar-bg: #0f0b09;
+  --bar-text: #f1e6da;
+  --bar-border: rgba(241,230,218,0.35);
+  --bar-hover: rgba(241,230,218,0.1);
+
+  --placeholder-bg: #2f241d;
+  --placeholder-glow: rgba(229,145,53,0.1);
+  --placeholder-ink: rgba(229,145,53,0.55);
+  --badge-bg: #e59135;
+  --overlay: rgba(10,6,4,0.76);
+  --skeleton: #362b24;
+  --skeleton-shine: #45362c;
+
+  --hero-gradient: linear-gradient(120deg, #0e0a08 0%, #2b1a10 50%, #5a2e14 100%);
+  --hero-glow: rgba(229,145,53,0.2);
+  --hero-glow-2: rgba(232,132,107,0.1);
+  --hero-accent: #ffbd6b;
+  --hero-ring: rgba(255,189,107,0.25);
+  --hero-button-bg: #e59135;
+  --hero-button-text: #1d1007;
+  --hero-button-hover: #f2a954;
+  --photo-filter: brightness(0.82) sepia(0.12);
+
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-media: 2px;
+  --radius: 3px;
+  --radius-tile: 3px;
+  --radius-lg: 4px;
+  --radius-sheet: 6px;
+  --radius-pill: 3px;
+  --line: 2px;
+  --line-strong: 2px;
+
+  --ring: rgba(229,145,53,0.35);
+  --shadow: 4px 4px 0 rgba(0,0,0,0.55);
+  --shadow-hover: 7px 7px 0 rgba(0,0,0,0.6);
+  --shadow-modal: 8px 8px 0 rgba(0,0,0,0.6), 0 0 0 2px #4a3930;
+  --shadow-primary: 3px 3px 0 rgba(0,0,0,0.55);
+  --shadow-primary-hover: 4px 4px 0 rgba(0,0,0,0.6);
+  --shadow-secondary: 3px 3px 0 rgba(0,0,0,0.55);
+  --shadow-secondary-hover: 4px 4px 0 rgba(0,0,0,0.6);
+  --shadow-chip: 2px 2px 0 rgba(0,0,0,0.55);
+
+  --font-display: 'Alfa Slab One', 'Rockwell', Georgia, serif;
+  --font-body: 'Source Sans 3', -apple-system, BlinkMacSystemFont, sans-serif;
+  --tagline-style: normal;
+
+  font-synthesis-weight: none; /* the slab face has a single weight */
+}
+[data-theme="smokehouse"] header { border-bottom-width: 3px; }
+[data-theme="smokehouse"] .selection-bar { border-top: 3px solid var(--primary); }
+[data-theme="smokehouse"] .grocery-slider::before { border-radius: 2px; }
+
+/* ---------------------------------------------------------------- Blueberry
+   Cool and light: blueberry and raspberry, round shapes, solid header */
+[data-theme="blueberry"] {
+  color-scheme: light;
+
+  --bg: #f2f4fb;
+  --surface: #ffffff;
+  --border: #d7dcef;
+  --border-hover: #b9c1e4;
+  --text: #1d2140;
+  --text-muted: #565c80;
+
+  --primary: #3c4a9a;
+  --primary-hover: #2b3575;
+  --on-primary: #fff;
+  --secondary: #b4285a;
+  --secondary-hover: #8e1d46;
+  --on-secondary: #fff;
+  --danger: #c0273a;
+  --danger-hover: #961c2c;
+  --on-danger: #fff;
+  --easy: #2c6e49;
+  --medium: #8f5300;
+
+  --tint: #eaedfa;
+  --tint-border: #cdd3f0;
+  --tint-strong: #dbe0f7;
+  --tint-strong-border: #bcc5ee;
+  --on-tint: #26306b;
+  --panel-tint: #eef0fb;
+  --panel-text: #2a3270;
+  --match-bg: #f6f7fe;
+  --neutral-bg: #eef0f4;
+
+  --mark-bg: #ffdbe8;
+  --warn-bg: #fff1d6;
+  --warn-text: #7a5200;
+  --warn-border: #f0c060;
+
+  --header-bg: #3c4a9a;
+  --header-border: #2b3575;
+  --header-title: #ffffff;
+  --header-text: #ffffff;
+  --header-control-border: rgba(255,255,255,0.45);
+  --header-hover: rgba(255,255,255,0.14);
+  --header-shadow: 0 4px 18px rgba(43,53,117,0.3);
+
+  --bar-bg: #1d2140;
+  --bar-text: #fff;
+
+  --placeholder-bg: #ebeefb;
+  --placeholder-glow: rgba(60,74,154,0.1);
+  --placeholder-ink: rgba(60,74,154,0.35);
+  --badge-bg: rgba(180,40,90,0.94);
+  --float-ink: #c0273a;
+  --overlay: rgba(20,22,50,0.55);
+  --skeleton: #e4e7f4;
+  --skeleton-shine: #f1f3fb;
+
+  --hero-gradient: linear-gradient(120deg, #151a42 0%, #2b3575 50%, #5a3b8a 100%);
+  --hero-glow: rgba(180,40,90,0.3);
+  --hero-glow-2: rgba(143,160,255,0.15);
+  --hero-accent: #ffb3cd;
+  --hero-ring: rgba(255,179,205,0.3);
+  --hero-button-bg: #fff;
+  --hero-button-text: #3c4a9a;
+  --hero-button-hover: #eef0fb;
+
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-media: 14px;
+  --radius: 16px;
+  --radius-tile: 20px;
+  --radius-lg: 24px;
+  --radius-sheet: 28px;
+
+  --ring: rgba(60,74,154,0.2);
+  --shadow: 0 4px 16px rgba(43,53,117,0.1);
+  --shadow-hover: 0 12px 32px rgba(43,53,117,0.2);
+  --shadow-modal: 0 24px 80px rgba(29,33,64,0.3);
+  --shadow-primary: 0 3px 10px rgba(60,74,154,0.28);
+  --shadow-primary-hover: 0 6px 18px rgba(60,74,154,0.36);
+  --shadow-secondary: 0 3px 10px rgba(180,40,90,0.25);
+  --shadow-secondary-hover: 0 6px 18px rgba(180,40,90,0.34);
+  --shadow-chip: 0 3px 10px rgba(60,74,154,0.28);
+
+  --font-display: 'Bricolage Grotesque', 'Trebuchet MS', sans-serif;
+  --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --tagline-style: normal;
+}
+[data-theme="blueberry"] .btn { border-radius: var(--radius-pill); }
+[data-theme="blueberry"] .selection-bar .btn-primary { background: var(--secondary); color: var(--on-secondary); }
+
+/* ------------------------------------------------------------ High contrast
+   Black on white, heavy outlines, no shadows, larger text */
+[data-theme="high-contrast"] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --border: #000000;
+  --border-hover: #0033a0;
+  --text: #000000;
+  --text-muted: #262626;
+
+  --primary: #0033a0;
+  --primary-hover: #00226b;
+  --on-primary: #fff;
+  --secondary: #4b006e;
+  --secondary-hover: #320049;
+  --on-secondary: #fff;
+  --danger: #9a0000;
+  --danger-hover: #700000;
+  --on-danger: #fff;
+  --easy: #00521f;
+  --medium: #6b3d00;
+
+  --tint: #ffffff;
+  --tint-border: #000000;
+  --tint-strong: #ffe45c;
+  --tint-strong-border: #000000;
+  --on-tint: #000000;
+  --panel-tint: #ffffff;
+  --panel-text: #000000;
+  --match-bg: #eaf5ec;
+  --neutral-bg: #e6e6e6;
+
+  --mark-bg: #ffe45c;
+  --warn-bg: #fff1a8;
+  --warn-text: #000000;
+  --warn-border: #000000;
+
+  --header-bg: #ffffff;
+  --header-border: #000000;
+  --header-title: #000000;
+  --header-text: #000000;
+  --header-control-border: #000000;
+  --header-hover: #ffe45c;
+  --header-shadow: none;
+
+  --bar-bg: #000000;
+  --bar-text: #fff;
+  --bar-border: #fff;
+  --bar-hover: rgba(255,255,255,0.2);
+
+  --placeholder-bg: #eeeeee;
+  --placeholder-glow: transparent;
+  --placeholder-ink: #000000;
+  --badge-bg: #000000;
+  --float-bg: #ffffff;
+  --float-ink: #9a0000;
+  --overlay: rgba(0,0,0,0.78);
+  --skeleton: #d9d9d9;
+  --skeleton-shine: #eeeeee;
+
+  --hero-gradient: linear-gradient(120deg, #000000 0%, #000000 50%, #001a52 100%);
+  --hero-glow: transparent;
+  --hero-glow-2: transparent;
+  --hero-accent: #ffe45c;
+  --hero-ring: rgba(255,228,92,0.5);
+  --hero-button-bg: #ffe45c;
+  --hero-button-text: #000000;
+  --hero-button-hover: #fff1a8;
+
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-media: 4px;
+  --radius: 6px;
+  --radius-tile: 6px;
+  --radius-lg: 8px;
+  --radius-sheet: 8px;
+  --line: 2px;
+  --line-strong: 2px;
+
+  --ring: #ffbf00;
+  --shadow: none;
+  --shadow-hover: 0 0 0 3px #0033a0;
+  --shadow-modal: 0 0 0 3px #000;
+  --shadow-primary: none;
+  --shadow-primary-hover: none;
+  --shadow-secondary: none;
+  --shadow-secondary-hover: none;
+  --shadow-chip: none;
+
+  --font-display: 'Atkinson Hyperlegible', Verdana, sans-serif;
+  --font-body: 'Atkinson Hyperlegible', Verdana, sans-serif;
+  --tagline-style: normal;
+}
+html[data-theme="high-contrast"] { font-size: 112.5%; }
+[data-theme="high-contrast"] :focus-visible { outline: 3px solid #b35c00; outline-offset: 2px; }
+[data-theme="high-contrast"] .selection-bar .btn-primary { background: #ffe45c; color: #000; }
+[data-theme="high-contrast"] .card-checkbox { opacity: 1; }
+/* Switches: hollow when off, filled when on */
+[data-theme="high-contrast"] .grocery-slider { background: #fff; box-shadow: inset 0 0 0 2px #000; }
+[data-theme="high-contrast"] .grocery-slider::before { background: #000; box-shadow: none; }
+[data-theme="high-contrast"] .grocery-toggle input:checked + .grocery-slider { background: var(--primary); box-shadow: none; }
+[data-theme="high-contrast"] .grocery-toggle input:checked + .grocery-slider::before { background: #fff; }
+[data-theme="high-contrast"] .grocery-item.checked .grocery-item-text { opacity: 0.65; }
+[data-theme="high-contrast"] .jeter-tagline { color: #fff; }
+
+/* Printing is black on white, whichever theme is selected */
+@media print {
+  :root:root {
+    color-scheme: light;
+    --bg: #fff;
+    --surface: #fff;
+    --border: #999;
+    --text: #000;
+    --text-muted: #333;
+    --primary: #000;
+    --on-primary: #fff;
+    --tint: #fff;
+    --panel-tint: #fff;
+    --panel-text: #000;
+  }
 }
