@@ -256,10 +256,11 @@ app.post('/api/meal-plans/suggest', async (req, res) => {
 
   try {
     const plan = await generateMealPlan(recipes, { mealCount, occasion, prepTime });
-    plan.meals = plan.meals.map(meal => ({
-      ...meal,
-      thumbnail: db.getRecipeById(meal.recipe_id)?.thumbnail || null,
-    }));
+    // Keep only meals that point at a saved recipe, using its stored title
+    plan.meals = plan.meals.flatMap(meal => {
+      const recipe = db.getRecipeById(meal.recipe_id);
+      return recipe ? [{ ...meal, recipe_title: recipe.title, thumbnail: recipe.thumbnail || null }] : [];
+    });
     res.json(plan);
   } catch (err) {
     console.error('Meal plan error:', err.message);

@@ -118,7 +118,7 @@ module.exports = {
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     return db.prepare(
-      `SELECT id, title, summary, thumbnail, source_url, created_at, categories, servings, cook_count, last_cooked FROM recipes ${where} ORDER BY ${order}`
+      `SELECT id, title, summary, ingredients, thumbnail, source_url, created_at, categories, servings, cook_count, last_cooked FROM recipes ${where} ORDER BY ${order}`
     ).all(...params);
   },
 

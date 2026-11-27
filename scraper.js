@@ -18,11 +18,16 @@ const UNITS = new Set([
 
 const QUANTITY_RE = /^([\d\s¼-¾⅐-⅞\/\-\.]+)/;
 
+// Leaves the entity as written if the number is not a valid character
+function fromCodePoint(code, entity) {
+  return code <= 0x10FFFF ? String.fromCodePoint(code) : entity;
+}
+
 function decodeHtmlEntities(str) {
   if (!str) return str;
   return str
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (entity, code) => fromCodePoint(Number(code), entity))
+    .replace(/&#x([0-9a-f]+);/gi, (entity, hex) => fromCodePoint(parseInt(hex, 16), entity))
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -70,9 +75,13 @@ function parseIngredient(str) {
   return { quantity, unit, name };
 }
 
-function extractInstructionText(step) {
-  if (typeof step === 'string') return step;
-  return step.text || step.name || '';
+// Instructions may be one string, a list of steps, or sections that contain steps
+function instructionSteps(node) {
+  if (!node) return [];
+  if (typeof node === 'string') return node.split(/\r?\n/).map(s => s.trim());
+  if (Array.isArray(node)) return node.flatMap(instructionSteps);
+  if (node.itemListElement) return instructionSteps(node.itemListElement);
+  return [node.text || node.name || ''];
 }
 
 function extractJsonLdRecipe($) {
@@ -80,8 +89,10 @@ function extractJsonLdRecipe($) {
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
       const data = JSON.parse($(el).html());
-      const items = Array.isArray(data['@graph']) ? data['@graph'] : [data];
+      // A script may hold one object, a list of them, or an @graph
+      const items = [data].flat().flatMap(d => (Array.isArray(d?.['@graph']) ? d['@graph'] : [d]));
       for (const item of items) {
+        if (!item) continue;
         if (item['@type'] === 'Recipe' || (Array.isArray(item['@type']) && item['@type'].includes('Recipe'))) {
           candidates.push(item);
         }
@@ -121,8 +132,8 @@ function extractJsonLdRecipe($) {
     summary: decodeHtmlEntities(schema.description || ''),
     servings,
     nutrition,
-    ingredients: (schema.recipeIngredient || []).map(s => parseIngredient(decodeHtmlEntities(s))),
-    instructions: (schema.recipeInstructions || []).map(extractInstructionText).map(decodeHtmlEntities).filter(Boolean),
+    ingredients: [schema.recipeIngredient || []].flat().map(s => parseIngredient(decodeHtmlEntities(String(s)))),
+    instructions: instructionSteps(schema.recipeInstructions).map(decodeHtmlEntities).filter(Boolean),
   };
 }
 
@@ -216,4 +227,4 @@ async function fetchPageContent(url) {
   return { text: truncated, thumbnail, structuredRecipe: null };
 }
 
-module.exports = { fetchPageContent, fetchThumbnail, parseIngredient, decodeHtmlEntities };
+module.exports = { fetchPageContent, fetchThumbnail, parsePage, parseIngredient, decodeHtmlEntities };

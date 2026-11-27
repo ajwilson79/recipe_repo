@@ -114,6 +114,7 @@ async function runGenerate() {
     plannerStatus.className = 'status-message';
     plannerStatus.innerHTML = '';
     renderResults(generatedPlan);
+    savePlanBtn.disabled = false;
     planNameInput.value = autoplanName();
     saveStatus.innerHTML = '';
   } catch (err) {
@@ -133,8 +134,6 @@ function renderResults(plan) {
       + `<div class="meal-card-thumb-placeholder" style="display:none">🍽️</div>`
       : `<div class="meal-card-thumb-placeholder">🍽️</div>`;
 
-    const viewLink = `/?q=${encodeURIComponent(meal.recipe_title)}`;
-
     return `
       <div class="meal-card">
         ${thumbEl}
@@ -144,7 +143,7 @@ function renderResults(plan) {
           <div class="meal-card-reason">${escHtml(meal.reason)}</div>
           <div class="meal-card-meta">
             <span>⏱ ${escHtml(meal.estimated_time)}</span>
-            <a href="${viewLink}">View Recipe →</a>
+            <a href="#" class="meal-view-link" data-recipe-id="${meal.recipe_id}">View Recipe →</a>
           </div>
         </div>
       </div>
@@ -161,6 +160,14 @@ function renderResults(plan) {
   planResults.style.display = 'block';
   planResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+
+// Recipe links on the generated meal cards
+mealCards.addEventListener('click', (e) => {
+  const link = e.target.closest('.meal-view-link');
+  if (!link) return;
+  e.preventDefault();
+  openRecipeModal(Number(link.dataset.recipeId));
+});
 
 // --- Save plan ---
 savePlanBtn.addEventListener('click', async () => {
@@ -183,12 +190,11 @@ savePlanBtn.addEventListener('click', async () => {
     });
     saveStatus.className = 'status-message success';
     saveStatus.textContent = 'Plan saved!';
-    generatedPlan = null;
+    // Save stays disabled until another plan is generated
     await loadSavedPlans();
   } catch (err) {
     saveStatus.className = 'status-message error';
     saveStatus.textContent = err.message;
-  } finally {
     savePlanBtn.disabled = false;
   }
 });
