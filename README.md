@@ -191,6 +191,7 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |
 | GET | `/api/thumbnail` | Fetch the og:image for a URL |
 | GET | `/api/health` | Health check |
+| GET | `/api/version` | Version, commit and build date (also shown at the bottom of each page) |
 | POST | `/api/meal-plans/suggest` | Generate a meal plan suggestion without saving |
 | POST | `/api/meal-plans` | Save a meal plan |
 | GET | `/api/meal-plans` | List saved meal plans |

@@ -12,7 +12,9 @@ fi
 
 echo ""
 echo "Building $IMAGE ($VERSION)..."
-docker build -t "$IMAGE" -t "$REPO:$VERSION" .
+docker build -t "$IMAGE" -t "$REPO:$VERSION" \
+  --build-arg APP_COMMIT="$VERSION" \
+  --build-arg BUILD_DATE="$(date '+%Y-%m-%d %H:%M')" .
 
 echo ""
 echo "Pushing to Docker Hub..."

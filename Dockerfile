@@ -21,6 +21,11 @@ RUN npm ci --omit=dev --ignore-scripts
 
 COPY . .
 
+# Shown at the bottom of each page; deploy.sh passes these in
+ARG APP_COMMIT=""
+ARG BUILD_DATE=""
+ENV APP_COMMIT=$APP_COMMIT BUILD_DATE=$BUILD_DATE
+
 LABEL net.unraid.docker.webui="http://[IP]:[PORT:3000]/" \
       net.unraid.docker.icon="https://raw.githubusercontent.com/ajwilson79/recipe_repo/main/icon.png"
 

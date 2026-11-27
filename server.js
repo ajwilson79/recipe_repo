@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
+const { version } = require('./package.json');
 const { fetchPageContent, fetchThumbnail, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
 const { isBlockedUrlError } = require('./url-guard');
 const axios = require('axios');
@@ -368,6 +369,15 @@ app.post('/api/grocery-list', async (req, res) => {
     console.error('Grocery list error:', err.message);
     res.status(500).json({ error: err.message || 'Failed to generate grocery list' });
   }
+});
+
+// Which build is running; the commit and date are set when the image is built
+app.get('/api/version', (req, res) => {
+  res.json({
+    version,
+    commit: process.env.APP_COMMIT || null,
+    built: process.env.BUILD_DATE || null,
+  });
 });
 
 // Used by the Docker health check

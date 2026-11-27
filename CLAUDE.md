@@ -66,6 +66,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
 - `GET /api/thumbnail` — fetch og:image from a URL
 - `GET /api/health` — used by the Docker health check
+- `GET /api/version` — package version, plus the commit and date baked in by `deploy.sh`; `public/version.js` shows it at the bottom of each page. Bump with `npm version <x.y.z> --no-git-tag-version` for a release
 
 **Recipe detail modal** (`public/app.js`):
 - `buildRecipeDetailHTML()` — renders view mode: serving scaler (−/+/reset with client-side fraction math via `parseQty`/`formatQty`/`scaleIngredients`), per-serving nutrition strip, cook log ("Made it!" button + count + last date), personal notes (textarea + save)

@@ -127,6 +127,14 @@ main {
   padding: 2rem;
 }
 
+/* Version line; the bottom padding keeps it clear of the selection bar */
+.app-version {
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  padding: 1rem 1rem 5rem;
+}
+
 /* Import section */
 .import-section {
   margin-bottom: 2.5rem;
@@ -2211,7 +2219,7 @@ mark {
 
 /* Print styles */
 @media print {
-  header, .import-section, .modal-close, .grocery-print-btn { display: none; }
+  header, .import-section, .modal-close, .grocery-print-btn, .app-version { display: none; }
   .modal-backdrop { display: none; }
   .modal-content { box-shadow: none; max-width: 100%; }
 }
