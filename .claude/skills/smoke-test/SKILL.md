@@ -24,12 +24,14 @@ curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/recipes
 curl -s -w "\nSTATUS:%{http_code}" http://localhost:3000/api/meal-plans
 ```
 
-3. `POST /api/grocery-list` with an empty recipe list — expect 400 (rejected before any API call)
+3. `POST /api/list` with an empty recipe list — expect 400 (rejected before any API call)
 ```bash
-curl -s -w "\nSTATUS:%{http_code}" -X POST http://localhost:3000/api/grocery-list \
+curl -s -w "\nSTATUS:%{http_code}" -X POST http://localhost:3000/api/list \
   -H "Content-Type: application/json" \
   -d '{"ids":[]}'
 ```
+
+Also `GET /api/list` — expect 200, body `{"list": ...}` (null if none has been made).
 
 4. `GET /api/export` — expect 200, body is a JSON array
 ```bash

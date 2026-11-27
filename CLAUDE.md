@@ -39,8 +39,9 @@ Requires a `.env` file (copy from `.env.example`):
 - `url-guard.js` — Limits server-side fetches to public addresses. Fetch any user- or search-supplied URL with `safeGet()`, or check it with `assertPublicUrl()`; never call axios on it directly
 - `claude.js` — All Anthropic API calls; `MAIN_MODEL` (`claude-sonnet-5-5`) for extraction, categories, grocery lists, meal plans and ingredient matching; `FAST_MODEL` (`claude-haiku-5-5`) for web search and nutrition. JSON features go through `completeJson()` with a structured-output schema (effort `low`); replies can start with thinking blocks, so read content blocks by `type`. Web search goes through `runWebSearch()`, which resumes `pause_turn`
 
-**Three frontend pages** (each has its own `.js` file in `/public`):
-- `index.html` / `app.js` — Recipe library: import, browse, filter by category, generate grocery lists, edit recipes, log cooks, add notes, scale servings
+**Four frontend pages** (each has its own `.js` file in `/public`):
+- `index.html` / `app.js` — Recipe library: import, browse, filter by category, start grocery lists, edit recipes, log cooks, add notes, scale servings
+- `list.html` / `list.js` — Shopping screen (see Grocery list below)
 - `discover.html` / `discover.js` — "JeTeR" discovery agent: SSE streaming from `POST /api/discover`; Claude searches the web and returns recipe cards in real time
 - `planner.html` / `planner.js` — Two-mode page: (1) "Generate Meal Plan" — Claude selects from saved recipes given meal count, occasion, and prep time; (2) "What Can I Make?" — Claude matches a list of available ingredients against saved recipes
 
@@ -60,7 +61,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/recipes/:id/cook` — increment `cook_count` and set `last_cooked`
 - `POST /api/recipes/suggest-from-ingredients` — must be registered **before** `/:id` routes to avoid Express matching it as an id
 - `GET /api/export` — download all recipes as `recipes.json`
-- `POST /api/grocery-list` — consolidate ingredients for an array of recipe IDs
+- `GET /api/list`, `POST /api/list` `{ ids }`, `POST /api/list/changes` `{ listId, changes }` — the one saved grocery list (409 if `listId` has been replaced)
 - `POST /api/discover` — SSE stream for recipe discovery
 - `POST /api/meal-plans/suggest` — suggest meals (no save); caps catalog at 80 recipes before sending to Claude
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
@@ -77,13 +78,20 @@ Requires a `.env` file (copy from `.env.example`):
 **Import review panel** (`public/index.html` + `public/app.js`):
 The two-step import flow shows a review panel before saving. Title and summary are editable inputs; ingredients are shown in a collapsible preview list. Edits are applied to the recipe object before `POST /api/recipes/import` is called.
 
-**Header navigation:** the same static `<header>` in all three HTML files (Recipes, Discover, Planner); only `aria-current="page"` differs, and `test/nav.test.js` checks that. Page-specific actions belong in the page body, not the header.
+**Grocery list** — must keep working on a poor connection:
+- `public/list-core.js` (shared by server and browser) applies changes `check`/`add`/`remove`. Changes state the wanted result, so resending is harmless; keep it that way
+- `list.js` writes every change to `localStorage` before sending it, never clears the local copy on an error or empty reply, and asks before switching away from a list in progress
+- The site is served over plain http: no service worker, `crypto.randomUUID`, clipboard API or wake lock
+
+**Phone behaviour:** pop-up windows register with `Overlay.open({ close, canClose })` in `public/overlay.js`, which ties them to history (Back and swipe-back), the close button, backdrop, Escape and drag-down; close them with `Overlay.back()`, never by hiding them directly. `cook.js` handles crossed-off lines; `image-resize.js` shrinks photos before upload.
+
+**Header navigation:** the same static `<header>` in all four HTML files (Recipes, Discover, Planner, List); only `aria-current="page"` differs, and `test/nav.test.js` checks that. Page-specific actions belong in the page body, not the header.
 
 **Themes** (`public/themes.css`, `public/theme.js`):
 - `style.css` holds layout only: colors, radii, border widths, shadows and fonts come from tokens (`var(--…)`). Don't write color literals in it (white or black over photos and the always-dark JeTeR hero are the exception); `test/themes.test.js` checks this
 - `:root` in `themes.css` is the default theme (Garden); each other theme is a `[data-theme="id"]` block plus any small component overrides
 - To add a theme: add a block in `themes.css` defining every token (shape tokens may be inherited) and an entry in `THEMES` in `theme.js`. The tests check completeness and text contrast
-- `theme.js` loads in `<head>`, sets `data-theme` before the page paints, loads that theme's Google Fonts and runs the picker, which is static markup in each header so nothing shifts after the first paint (add new themes to all three pages); the choice is stored in `localStorage` under `theme`
+- `theme.js` loads in `<head>`, sets `data-theme` before the page paints, loads that theme's Google Fonts and runs the picker, which is static markup in each header so nothing shifts after the first paint (add new themes to all four pages); the choice is stored in `localStorage` under `theme`
 
 **Category taxonomy** (defined in `claude.js` as a prompt guide):
 Meal type, Cuisine, Cooking Method, Dietary, Main Ingredient, Occasion — Claude applies these when importing or backfilling recipes.

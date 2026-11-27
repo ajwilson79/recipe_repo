@@ -9,7 +9,9 @@ A personal recipe manager that strips away the blog posts and life stories from 
 - **Recipe Library** — card-based grid of all saved recipes with thumbnails, search, and category filters; **Export recipes** downloads them all as a file
 - **Recipe Detail** — click any card to see full ingredients + step-by-step instructions
 - **Recipe Photos** — find a photo on the web or from Pixabay, or upload your own; chosen stock photos are saved with your uploads
-- **Grocery List Generator** — select multiple recipes, click Generate, and Claude consolidates all ingredients into a categorized, printable grocery list
+- **Grocery List** — check recipes and press Grocery List; Claude combines their ingredients into a list grouped by section. It opens on the **List** page, shared by all your devices
+- **Shopping on a weak signal** — check off, add and remove items; changes are saved on the device and sync when the connection returns. **Copy list** puts it in your notes app. (The page can't *reopen* without a connection, which would need HTTPS.)
+- **On your phone** — swipe back or drag down to close recipes, tap ingredients and steps to cross them off while cooking, and upload photos of any size your camera takes
 - **Recipe Discovery** — search for new recipes via the JeTeR agent; Claude uses web search to find and stream results in real time
 - **Meal Planner** — tell JeTeR how many meals you need, the occasion, and available prep time; Claude selects from your saved recipes and explains each pick
 - **Themes** — pick Garden, Evening, Smokehouse, Blueberry or High contrast in the page header; the choice is saved on each device, and Auto follows the device's light or dark setting
@@ -175,6 +177,13 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 │   ├── app.js          # Recipe library logic
 │   ├── discover.js     # Discovery page logic
 │   ├── planner.js      # Meal planner logic
+│   ├── list.html       # Shopping list page
+│   ├── list.js         # Shopping screen and syncing
+│   ├── list-store.js   # The list saved on each device
+│   ├── list-core.js    # List rules, shared with the server
+│   ├── overlay.js      # Back and swipe to close windows
+│   ├── cook.js         # Crossing off ingredients and steps
+│   ├── image-resize.js # Shrinks photos before upload
 │   ├── style.css       # Layout and components
 │   ├── themes.css      # Colors, shapes and fonts for each theme
 │   ├── theme.js        # Applies the chosen theme and adds the picker
@@ -193,7 +202,9 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 | GET | `/api/recipes/:id` | Get a single recipe |
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | GET | `/api/categories` | List all unique category tags |
-| POST | `/api/grocery-list` | Generate a consolidated grocery list for selected recipe IDs |
+| GET | `/api/list` | The current grocery list |
+| POST | `/api/list` | Make a new list from recipe IDs |
+| POST | `/api/list/changes` | Check, add or remove items |
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |
 | GET | `/api/thumbnail` | Candidate pictures for a recipe page, with a stock photo as backup |
 | GET | `/api/health` | Health check |
