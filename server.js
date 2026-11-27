@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
-const { buildItems } = require('./public/list-core');
+const { buildItems, mergeAddition, leftoverSources, existingSources, ADDED_BY_YOU } = require('./public/list-core');
 const { version } = require('./package.json');
 const { fetchPageContent, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
 const { IMAGE_EXTENSIONS, isPixabayUrl, saveImageCopy, searchPixabay, cardImages } = require('./thumbnails');
@@ -356,33 +356,63 @@ app.get('/api/health', (req, res) => {
 
 // --- The saved grocery list, shared by all devices ---
 
+// What a device needs to know: the current list, or which one was cleared
+const listState = () => ({ list: db.getList(), cleared: db.clearedListId() });
+const listMoved = res => res.status(409).json({ error: 'The grocery list changed. Please try again.', ...listState() });
+const newItemId = () => `i${crypto.randomUUID()}`;
+const recipeNames = sources => [...new Set(sources.flatMap(s => s.from))].filter(name => name !== ADDED_BY_YOU);
+
 app.get('/api/list', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ list: db.getList() });
+  res.json(listState());
 });
 
-// Build a list from the chosen recipes and make it the current one
+// Build a list from the chosen recipes.
+//   mode 'new'  - a fresh list
+//   mode 'keep' - a new list that includes the current list's leftovers
+//   mode 'add'  - add to the current list, keeping what is checked
 app.post('/api/list', async (req, res) => {
-  const { ids } = req.body || {};
+  const { ids, mode = 'new', listId } = req.body || {};
   if (!Array.isArray(ids) || ids.length === 0) {
     return res.status(400).json({ error: 'At least one recipe ID is required' });
   }
+  if (!['new', 'keep', 'add'].includes(mode)) return res.status(400).json({ error: 'Unknown mode' });
 
   try {
     const recipes = ids.map(id => db.getRecipeById(Number(id))).filter(Boolean);
-    const ingredientStrings = recipes.flatMap(recipe =>
-      recipe.ingredients.map(i => [i.quantity, i.unit, i.name].filter(Boolean).join(' ')));
-    if (ingredientStrings.length === 0) {
+    const recipeLines = recipes.flatMap(recipe => recipe.ingredients.map(i => ({
+      text: [i.quantity, i.unit, i.name].filter(Boolean).join(' '),
+      from: [recipe.title],
+    })));
+    if (recipeLines.length === 0) {
       return res.status(400).json({ error: 'No ingredients found for selected recipes' });
     }
 
-    const { categories } = await generateGroceryList(ingredientStrings);
-    const list = db.replaceList({
-      id: crypto.randomUUID(),
-      titles: recipes.map(recipe => recipe.title),
-      items: buildItems(categories),
-    });
-    res.json({ list });
+    const current = db.getList();
+    if (mode !== 'new' && (!current || current.id !== listId)) return listMoved(res);
+    const carried = mode === 'keep' ? leftoverSources(current.items)
+      : mode === 'add' ? existingSources(current.items)
+      : [];
+    const sources = [...carried, ...recipeLines];
+
+    const { categories } = await generateGroceryList(sources.map(s => s.text));
+
+    let list;
+    if (mode === 'add') {
+      // Merged with the list as it is now, which may have changed meanwhile
+      list = db.updateList(listId, latest => ({
+        titles: [...new Set([...latest.titles, ...recipes.map(r => r.title)])],
+        items: mergeAddition(latest.items, sources, categories, newItemId),
+      }));
+      if (!list) return listMoved(res);
+    } else {
+      list = db.replaceList({
+        id: crypto.randomUUID(),
+        titles: recipeNames(sources),
+        items: buildItems(categories, sources, newItemId),
+      });
+    }
+    res.json({ list, cleared: null });
   } catch (err) {
     console.error('Grocery list error:', err.message);
     res.status(500).json({ error: err.message || 'Failed to generate grocery list' });
@@ -395,9 +425,15 @@ app.post('/api/list/changes', (req, res) => {
   if (typeof listId !== 'string' || !Array.isArray(changes) || changes.length > 1000) {
     return res.status(400).json({ error: 'listId and a list of changes are required' });
   }
-  const list = db.changeList(listId, changes);
-  if (!list) return res.status(409).json({ error: 'That list has been replaced', list: db.getList() });
-  res.json({ list });
+  if (!db.changeList(listId, changes)) return listMoved(res);
+  res.json(listState());
+});
+
+app.post('/api/list/clear', (req, res) => {
+  const { listId } = req.body || {};
+  if (typeof listId !== 'string') return res.status(400).json({ error: 'listId is required' });
+  if (!db.clearList(listId)) return listMoved(res);
+  res.json(listState());
 });
 
 // Catch-all error handler — ensures Express errors (payload too large, bad JSON, etc.)

@@ -4,9 +4,11 @@
   const KEY = 'grocery';
 
   // list: the copy shown on this device. pending: changes the server hasn't
-  // confirmed. offered: a newer list from elsewhere awaiting a decision.
-  // keptOver: the id of a newer list the shopper chose not to switch to.
-  const empty = () => ({ list: null, pending: [], offered: null, keptOver: null });
+  // confirmed. offered: news from another device awaiting a decision - a newer
+  // list, or { cleared: id }. keptOver: the id of the news the shopper turned
+  // down. pendingClear: a list cleared here that the server doesn't know about.
+  // dismissed: the finished list the shopper chose not to clear yet.
+  const empty = () => ({ list: null, pending: [], offered: null, keptOver: null, pendingClear: null, dismissed: null });
 
   function load() {
     try {
@@ -46,24 +48,71 @@
     }
   }
 
-  const unchecked = list => (list ? list.items.filter(item => !item.checked).length : 0);
-
-  // Makes a new list from recipes and opens it. Resolves false if the shopper
-  // decides to keep the current one.
-  async function createList(ids) {
-    const current = await request('GET', '/api/list');
-    const local = load().list;
-    // This device's copy is newer than the server's for the same list
-    const server = current.data.list;
-    const left = server && local && server.id === local.id
-      ? unchecked(local)
-      : Math.max(unchecked(server), unchecked(local));
-    if (left > 0 && !confirm(`Replace your current grocery list? ${left} item${left === 1 ? ' is' : 's are'} still unchecked.`)) {
-      return false;
+  // Sends anything this device hasn't passed on, so a new list starts from the truth
+  async function sendUnsent() {
+    const state = load();
+    if (state.pendingClear) {
+      const { status } = await request('POST', '/api/list/clear', { listId: state.pendingClear });
+      // 409: a newer list has been made, so there is nothing left to clear
+      if (status !== 200 && status !== 409) throw new Error('Could not save your latest changes.');
+      state.pendingClear = null;
+      save(state);
     }
+    while (state.list && state.pending.length) {
+      const changes = state.pending.slice(0, 500);
+      const { status } = await request('POST', '/api/list/changes', { listId: state.list.id, changes });
+      if (status === 409) return; // that list has been replaced or cleared
+      if (status !== 200) throw new Error('Could not save your latest changes.');
+      state.pending = state.pending.slice(changes.length);
+      save(state);
+    }
+  }
+
+  // Asks what to do with a list that still has things to buy.
+  // Resolves 'add', 'keep', 'new' or null (cancelled).
+  function askAboutCurrent(count) {
+    return new Promise(resolve => {
+      let choice = null;
+      const dialog = document.createElement('div');
+      dialog.className = 'modal list-choice';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.innerHTML = `
+        <div class="modal-backdrop"></div>
+        <div class="modal-content">
+          <button class="modal-close" aria-label="Close">&times;</button>
+          <h3>You have a grocery list</h3>
+          <p>${count} item${count === 1 ? ' is' : 's are'} still to buy.</p>
+          <button type="button" class="btn btn-primary" data-choice="add">Add to this list</button>
+          <button type="button" class="btn btn-ghost" data-choice="keep">New list, keep ${count} leftover${count === 1 ? '' : 's'}</button>
+          <button type="button" class="btn btn-ghost" data-choice="new">New list, start fresh</button>
+          <button type="button" class="btn btn-ghost" data-choice="">Cancel</button>
+        </div>`;
+      dialog.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-choice]');
+        if (!button) return;
+        choice = button.dataset.choice || null;
+        window.Overlay.back();
+      });
+      document.body.append(dialog);
+      // Resolving once the window has closed lets the page move on safely
+      window.Overlay.open({ close: () => { dialog.remove(); resolve(choice); } });
+    });
+  }
+
+  // Makes a list from recipes and opens it. Resolves false if cancelled.
+  async function createList(ids) {
+    await sendUnsent();
+    const latest = await request('GET', '/api/list');
+    // Without knowing what is on the list, making another could throw it away
+    if (latest.status !== 200) throw new Error('Could not check your current list.');
+    const current = latest.data.list;
+    const left = current ? window.ListCore.needed(current.items).length : 0;
+    const mode = left ? await askAboutCurrent(left) : 'new';
+    if (!mode) return false;
 
     // Building the list takes the AI a little while
-    const { status, data } = await request('POST', '/api/list', { ids }, 120000);
+    const { status, data } = await request('POST', '/api/list', { ids, mode, listId: current?.id }, 120000);
     if (status !== 200) throw new Error(data.error || 'Could not make the list.');
     save({ ...empty(), list: data.list });
     window.location.href = '/list.html';

@@ -956,6 +956,7 @@ mark {
   border-radius: var(--radius);
 }
 .list-offer p { flex: 1 1 100%; font-size: 0.9rem; }
+.list-offer .btn { min-height: 44px; }
 .list-offer[hidden], .list-add[hidden], .list-tools[hidden] { display: none; }
 
 .list-add { display: flex; gap: 0.5rem; margin-bottom: 1.25rem; }
@@ -1012,6 +1013,16 @@ mark {
 .list-row[aria-pressed="true"] .list-check { background: var(--primary); border-color: var(--primary); }
 .list-row[aria-pressed="true"] .list-check::after { content: '✓'; color: var(--on-primary); font-weight: 700; }
 .list-row[aria-pressed="true"] .list-text { color: var(--text-muted); text-decoration: line-through; }
+.list-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.list-from { font-size: 0.75rem; color: var(--text-muted); }
+.list-clear { margin-left: auto; color: var(--danger); }
+
+/* Asking what to do with the current list */
+.list-choice .modal-content { max-width: 420px; display: flex; flex-direction: column; gap: 0.6rem; }
+.list-choice .modal-content .modal-close { align-self: flex-end; flex: none; margin-bottom: -2.2rem; }
+.list-choice h3 { font-family: var(--font-display); font-size: 1.25rem; padding-right: 2.5rem; }
+.list-choice p { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.4rem; }
+.list-choice .btn { min-height: 48px; }
 .list-remove {
   min-width: 48px;
   background: none;

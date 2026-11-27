@@ -43,9 +43,15 @@
     <p id="listStatus" class="list-status" role="status"></p>
 
     <div id="listOffer" class="list-offer" hidden>
-      <p>A newer grocery list was made on another device.</p>
-      <button type="button" class="btn btn-primary btn-sm" id="listSwitch">Switch to it</button>
+      <p id="listOfferText"></p>
+      <button type="button" class="btn btn-primary btn-sm" id="listSwitch"></button>
       <button type="button" class="btn btn-ghost btn-sm" id="listKeep">Keep this one</button>
+    </div>
+
+    <div id="listDone" class="list-offer" hidden>
+      <p>Finished shopping?</p>
+      <button type="button" class="btn btn-primary btn-sm" id="listDoneClear">Clear list</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="listDoneNotYet">Not yet</button>
     </div>
 
     <form id="listAddForm" class="list-add" hidden>
@@ -60,6 +66,7 @@
     <div id="listTools" class="list-tools" hidden>
       <button type="button" class="btn btn-ghost" id="listCopy">Copy list</button>
       <button type="button" class="btn btn-ghost" id="listPrint">Print list</button>
+      <button type="button" class="btn btn-ghost list-clear" id="listClear">Clear list</button>
     </div>
   </main>
 

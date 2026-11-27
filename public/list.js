@@ -1,12 +1,15 @@
 // The shopping screen. Everything shown comes from the copy saved on this
 // device, so it keeps working with no connection; the server catches up later.
-const { applyChanges, MAX_TEXT } = window.ListCore;
+const { applyChanges, needed, MAX_TEXT } = window.ListCore;
 const store = window.ListStore;
 
 const subtitle = document.getElementById('listRecipes');
 const progress = document.getElementById('listProgress');
 const statusLine = document.getElementById('listStatus');
 const offer = document.getElementById('listOffer');
+const offerText = document.getElementById('listOfferText');
+const switchButton = document.getElementById('listSwitch');
+const donePanel = document.getElementById('listDone');
 const body = document.getElementById('listBody');
 const emptyMessage = document.getElementById('listEmpty');
 const addForm = document.getElementById('listAddForm');
@@ -38,7 +41,7 @@ function persist() {
 function inProgress() {
   const { list, pending } = state;
   if (pending.length) return true;
-  if (!list || list.items.every(item => item.checked)) return false; // finished
+  if (!list || needed(list.items).length === 0) return false; // finished
   return list.items.some(item => item.checked || item.id.startsWith('a'));
 }
 
@@ -46,12 +49,24 @@ function adopt(list) {
   state = { ...store.empty(), list };
 }
 
-// Takes in the server's current list without ever discarding work silently
-function receive(server) {
-  if (!server) return; // never clear this device's copy
+// Takes in the server's news without ever discarding work silently. This
+// device's copy is removed only when the server says that very list was cleared.
+function receive({ list: server, cleared }) {
+  if (state.pendingClear) return; // cleared here since we asked
+
+  if (!server) {
+    if (state.offered?.id === cleared) state.offered = null;
+    if (!cleared || state.list?.id !== cleared || state.keptOver === cleared) return;
+    if (state.pending.length) state.offered = { cleared };
+    else state = store.empty();
+    return;
+  }
+
   if (!state.list || server.id === state.list.id) {
     state.list = { ...server, items: applyChanges(server.items, state.pending) };
     state.offered = null;
+    // Finishing again should offer to clear again
+    if (needed(state.list.items).length) state.dismissed = null;
   } else if (server.id !== state.keptOver) {
     if (inProgress()) state.offered = server;
     else adopt(server);
@@ -67,18 +82,23 @@ async function sync() {
   syncAgain = false;
   try {
     refresh();
+    const { pendingClear } = state;
     const listId = state.list?.id;
     const changes = state.pending.slice(0, 500);
-    const { status, data } = changes.length
-      ? await store.request('POST', '/api/list/changes', { listId, changes })
-      : await store.request('GET', '/api/list');
+    let reply;
+    if (pendingClear) reply = await store.request('POST', '/api/list/clear', { listId: pendingClear });
+    else if (changes.length) reply = await store.request('POST', '/api/list/changes', { listId, changes });
+    else reply = await store.request('GET', '/api/list');
+    const { status, data } = reply;
     if (status !== 200 && status !== 409) throw new Error('server error');
 
     refresh();
-    // The list may have been switched while we were waiting
-    if (state.list?.id === listId) {
+    if (pendingClear) {
+      if (state.pendingClear === pendingClear) state.pendingClear = null;
+      receive(data); // 409: a newer list has been made since
+    } else if (state.list?.id === listId) { // unless switched while waiting
       if (changes.length && status === 200) state.pending = state.pending.slice(changes.length);
-      receive(data.list);
+      receive(data);
       if (state.pending.length && status === 200) syncAgain = true;
     }
     connected = true;
@@ -98,6 +118,17 @@ function change(entry) {
   if (!state.list) return;
   state.list.items = applyChanges(state.list.items, [entry]);
   state.pending.push(entry);
+  // Finishing again should offer to clear again
+  if (needed(state.list.items).length) state.dismissed = null;
+  persist();
+  render();
+  sync();
+}
+
+function clearList() {
+  refresh();
+  if (!state.list) return;
+  state = { ...store.empty(), pendingClear: state.list.id };
   persist();
   render();
   sync();
@@ -108,12 +139,15 @@ function change(entry) {
 function statusText() {
   if (!canSave) return ['warning', "This device can't save the list (private browsing?). Keep this page open."];
   if (state.keptOver && state.list) return ['warning', 'This list is only saved on this device.'];
+  if (state.pendingClear && connected === false) return ['warning', 'Cleared on this device. Will sync when connected.'];
   if (connected === false) {
     return ['warning', state.pending.length
       ? 'Saved on this device. Will sync when connected.'
       : 'Saved on this device. No connection to the server.'];
   }
-  if (state.pending.length) return ['', 'Saved on this device. Syncing…'];
+  // Changes to a list that was replaced or cleared elsewhere can't be sent
+  if (state.offered && state.pending.length) return ['warning', 'Your latest changes are only on this device.'];
+  if (state.pending.length || state.pendingClear) return ['', 'Saved on this device. Syncing…'];
   if (connected === null) return ['', 'Checking for changes…'];
   return state.list ? ['ok', 'Saved and synced.'] : ['', ''];
 }
@@ -125,9 +159,12 @@ function element(tag, attributes = {}, ...children) {
 }
 
 function row(item) {
-  const check = element('button', { type: 'button', className: 'list-row' },
-    element('span', { className: 'list-check', ariaHidden: 'true' }),
+  const words = element('span', { className: 'list-body' },
     element('span', { className: 'list-text', textContent: item.text }));
+  if (item.from?.length) words.append(element('span', { className: 'list-from', textContent: item.from.join(', ') }));
+
+  const check = element('button', { type: 'button', className: 'list-row' },
+    element('span', { className: 'list-check', ariaHidden: 'true' }), words);
   check.setAttribute('aria-pressed', String(item.checked));
   check.addEventListener('click', () => change({ type: 'check', id: item.id, checked: !item.checked }));
 
@@ -145,11 +182,24 @@ function group(title, items) {
     element('ul', {}, ...items.map(row)));
 }
 
+function renderPanels() {
+  const { list, offered, dismissed } = state;
+  offer.hidden = !offered;
+  if (offered) {
+    offerText.textContent = offered.cleared
+      ? 'This list was cleared on another device.'
+      : 'A newer grocery list was made on another device.';
+    switchButton.textContent = offered.cleared ? 'Clear it here' : 'Switch to it';
+  }
+  const finished = Boolean(list) && list.items.some(item => !item.staple) && needed(list.items).length === 0;
+  donePanel.hidden = !finished || Boolean(offered) || dismissed === list.id;
+}
+
 function render() {
   const [kind, text] = statusText();
   statusLine.className = `list-status ${kind}`;
   statusLine.textContent = text;
-  offer.hidden = !state.offered;
+  renderPanels();
 
   // Redraw the items only when they change, so nothing moves under a finger
   const snapshot = JSON.stringify(state.list);
@@ -166,16 +216,20 @@ function render() {
   }
 
   subtitle.textContent = list.titles.join(', ');
-  const left = list.items.filter(item => !item.checked);
-  const done = list.items.filter(item => item.checked);
-  progress.textContent = left.length ? `${left.length} of ${list.items.length} left` : 'All done';
+  const toBuy = needed(list.items);
+  const total = list.items.filter(item => !item.staple).length;
+  if (toBuy.length) progress.textContent = `${toBuy.length} of ${total} left`;
+  else progress.textContent = total ? 'All done' : '';
 
   const sections = new Map();
-  for (const item of left) {
+  for (const item of toBuy) {
     if (!sections.has(item.section)) sections.set(item.section, []);
     sections.get(item.section).push(item);
   }
   for (const [name, items] of sections) body.append(group(name, items));
+  const staples = list.items.filter(item => item.staple && !item.checked);
+  if (staples.length) body.append(group('You may already have', staples));
+  const done = list.items.filter(item => item.checked);
   if (done.length) body.append(group('Done', done));
 }
 
@@ -199,9 +253,10 @@ addForm.addEventListener('submit', (e) => {
   change({ type: 'add', id, text });
 });
 
-document.getElementById('listSwitch').addEventListener('click', () => {
+switchButton.addEventListener('click', () => {
   refresh();
-  if (state.offered) adopt(state.offered);
+  if (state.offered?.cleared) state = store.empty();
+  else if (state.offered) adopt(state.offered);
   persist();
   render();
   sync();
@@ -209,8 +264,19 @@ document.getElementById('listSwitch').addEventListener('click', () => {
 
 document.getElementById('listKeep').addEventListener('click', () => {
   refresh();
-  state.keptOver = state.offered?.id || null;
+  state.keptOver = state.offered?.cleared || state.offered?.id || null;
   state.offered = null;
+  persist();
+  render();
+});
+
+document.getElementById('listClear').addEventListener('click', () => {
+  if (confirm('Clear this list from all your devices?')) clearList();
+});
+document.getElementById('listDoneClear').addEventListener('click', clearList);
+document.getElementById('listDoneNotYet').addEventListener('click', () => {
+  refresh();
+  state.dismissed = state.list?.id || null;
   persist();
   render();
 });

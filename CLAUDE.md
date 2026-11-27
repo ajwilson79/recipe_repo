@@ -34,7 +34,7 @@ Requires a `.env` file (copy from `.env.example`):
 
 **Five backend modules:**
 - `server.js` — Express routes and request handling; serves static files from `/public`; uploaded photos go to `DATA_DIR/uploads` (or `public/uploads` without `DATA_DIR`) and are served at `/uploads`; handles SIGINT/SIGTERM shutdown
-- `db.js` — All SQLite access; tables are `recipes` and `meal_plans`; array fields (`ingredients`, `instructions`, `categories`, `meals`) are stored as JSON strings; all statements are prepared at module load; `source_url` has a partial unique index to prevent duplicate imports; idempotent migrations run at startup to add the source URL index and columns added after the initial schema (`categories`, `nutrition`, `servings`, `notes`, `cook_count`, `last_cooked`)
+- `db.js` — All SQLite access; tables are `recipes`, `meal_plans` and `grocery_list` (at most one row); array fields (`ingredients`, `instructions`, `categories`, `meals`) are stored as JSON strings; all statements are prepared at module load; `source_url` has a partial unique index to prevent duplicate imports; idempotent migrations run at startup to add the source URL index and columns added after the initial schema (`categories`, `nutrition`, `servings`, `notes`, `cook_count`, `last_cooked`)
 - `scraper.js` — Two-strategy scraping: fast path with axios + cheerio, Puppeteer fallback (`networkidle2`) for JS-rendered pages; JSON-LD Recipe schema is used when present **and** has populated ingredients (otherwise falls through to text extraction); HTML entities are decoded on all text fields; the Puppeteer browser is shared across requests and relaunched if it goes away; extracts `servings` (from `recipeYield`) and `nutrition` (from `NutritionInformation`) from JSON-LD when present
 - `url-guard.js` — Limits server-side fetches to public addresses. Fetch any user- or search-supplied URL with `safeGet()`, or check it with `assertPublicUrl()`; never call axios on it directly
 - `claude.js` — All Anthropic API calls; `MAIN_MODEL` (`claude-sonnet-5-5`) for extraction, categories, grocery lists, meal plans and ingredient matching; `FAST_MODEL` (`claude-haiku-5-5`) for web search and nutrition. JSON features go through `completeJson()` with a structured-output schema (effort `low`); replies can start with thinking blocks, so read content blocks by `type`. Web search goes through `runWebSearch()`, which resumes `pause_turn`
@@ -48,7 +48,7 @@ Requires a `.env` file (copy from `.env.example`):
 **AI integration pattern in `claude.js`:**
 1. `extractRecipe()` — extracts structured recipe (including `servings` and `nutrition`) from scraped page text
 2. `suggestCategories()` — small call for category tags
-3. `generateGroceryList()` — consolidates and deduplicates ingredients across recipes
+3. `generateGroceryList()` — combines numbered ingredient lines; each item reports the `lines` it covers and whether it is a `staple`. Stays on `MAIN_MODEL`: Haiku 5.5 got sums wrong when tested
 4. `generateMealPlan()` — selects recipes from the saved catalog for a meal plan
 5. `discoverRecipesStreaming(query, onRecipe)` — streaming tool-use loop; parses `RECIPE:{...}` lines emitted by Claude and calls `onRecipe` callback per result
 6. `suggestFromIngredients(ingredientsList, recipes)` — matches available ingredients against catalog; returns `{ matches: [{recipe_id, recipe_title, can_make, missing, note}] }`
@@ -61,7 +61,7 @@ Requires a `.env` file (copy from `.env.example`):
 - `POST /api/recipes/:id/cook` — increment `cook_count` and set `last_cooked`
 - `POST /api/recipes/suggest-from-ingredients` — must be registered **before** `/:id` routes to avoid Express matching it as an id
 - `GET /api/export` — download all recipes as `recipes.json`
-- `GET /api/list`, `POST /api/list` `{ ids }`, `POST /api/list/changes` `{ listId, changes }` — the one saved grocery list (409 if `listId` has been replaced)
+- `GET /api/list`, `POST /api/list` `{ ids, mode: 'new' | 'keep' | 'add', listId }`, `POST /api/list/changes` `{ listId, changes }`, `POST /api/list/clear` `{ listId }` — the one saved grocery list. Replies are `{ list, cleared }`, where `cleared` is the id of a cleared list; 409 if `listId` is no longer current
 - `POST /api/discover` — SSE stream for recipe discovery
 - `POST /api/meal-plans/suggest` — suggest meals (no save); caps catalog at 80 recipes before sending to Claude
 - `POST /api/meal-plans` — save a plan; `GET`/`DELETE` variants also exist
@@ -80,7 +80,11 @@ The two-step import flow shows a review panel before saving. Title and summary a
 
 **Grocery list** — must keep working on a poor connection:
 - `public/list-core.js` (shared by server and browser) applies changes `check`/`add`/`remove`. Changes state the wanted result, so resending is harmless; keep it that way
-- `list.js` writes every change to `localStorage` before sending it, never clears the local copy on an error or empty reply, and asks before switching away from a list in progress
+- Items are `{ id, section, text, checked, from, staple }`; items you add and lists saved by older versions lack `from` and `staple`. Staples don't count toward progress, leftovers or "finished"
+- Nothing the AI leaves out may disappear: `readReply()` lists any uncovered line on its own
+- Adding to a list (`mergeAddition()`) runs in one transaction against the list as it is after the AI call. An unchanged item keeps its id; a combined one gets a new id, so an earlier check mark can't cover a larger amount; items checked or removed meanwhile are left alone
+- `list.js` writes every change to `localStorage` before sending it, never clears the local copy on an error or empty reply, and asks before switching away from a list in progress. It removes the copy only when the server names that list as `cleared`, and asks first if there are unsent changes
+- `list-store.js` sends unsent changes before making a list, then asks add / keep leftovers / start fresh when things are still to buy
 - The site is served over plain http: no service worker, `crypto.randomUUID`, clipboard API or wake lock
 
 **Phone behaviour:** pop-up windows register with `Overlay.open({ close, canClose })` in `public/overlay.js`, which ties them to history (Back and swipe-back), the close button, backdrop, Escape and drag-down; close them with `Overlay.back()`, never by hiding them directly. `cook.js` handles crossed-off lines; `image-resize.js` shrinks photos before upload.

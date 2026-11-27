@@ -9,7 +9,8 @@ A personal recipe manager that strips away the blog posts and life stories from 
 - **Recipe Library** — card-based grid of all saved recipes with thumbnails, search, and category filters; **Export recipes** downloads them all as a file
 - **Recipe Detail** — click any card to see full ingredients + step-by-step instructions
 - **Recipe Photos** — find a photo on the web or from Pixabay, or upload your own; chosen stock photos are saved with your uploads
-- **Grocery List** — check recipes and press Grocery List; Claude combines their ingredients into a list grouped by section. It opens on the **List** page, shared by all your devices
+- **Grocery List** — check recipes and press Grocery List; Claude combines their ingredients into a list grouped by section. It opens on the **List** page, shared by all your devices. Each item names the recipes that need it, and basics such as salt and oil are set apart under **You may already have**
+- **Shopping again** — if things are still to buy, choose to add recipes to the current list, start a new list that keeps the leftovers, or start fresh. **Clear list** removes a finished list from all your devices
 - **Shopping on a weak signal** — check off, add and remove items; changes are saved on the device and sync when the connection returns. **Copy list** puts it in your notes app. (The page can't *reopen* without a connection, which would need HTTPS.)
 - **On your phone** — swipe back or drag down to close recipes, tap ingredients and steps to cross them off while cooking, and upload photos of any size your camera takes
 - **Recipe Discovery** — search for new recipes via the JeTeR agent; Claude uses web search to find and stream results in real time
@@ -203,8 +204,9 @@ Backups are written to `/mnt/user/appdata/recipe-app/backups/`.
 | DELETE | `/api/recipes/:id` | Delete a recipe |
 | GET | `/api/categories` | List all unique category tags |
 | GET | `/api/list` | The current grocery list |
-| POST | `/api/list` | Make a new list from recipe IDs |
+| POST | `/api/list` | Make a list from recipe IDs (`mode`: `new`, `keep` leftovers, or `add`) |
 | POST | `/api/list/changes` | Check, add or remove items |
+| POST | `/api/list/clear` | Clear the list on all devices |
 | POST | `/api/discover` | SSE stream — JeTeR searches the web for recipes matching a query |
 | GET | `/api/thumbnail` | Candidate pictures for a recipe page, with a stock photo as backup |
 | GET | `/api/health` | Health check |

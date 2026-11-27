@@ -59,9 +59,33 @@ const GROCERY_SECTIONS = ['Produce', 'Dairy', 'Meat & Seafood', 'Pantry', 'Spice
 const GROCERY_SCHEMA = object({
   categories: list(object({
     name: { ...string, enum: GROCERY_SECTIONS },
-    items: { ...list(string), description: "Formatted ingredients, e.g. '3 cups flour'" },
+    items: list(object({
+      text: { ...string, description: "What to buy, e.g. '3 cups flour'" },
+      lines: { ...list(integer), description: 'Numbers of the ingredient lines this item covers' },
+      staple: { type: 'boolean', description: 'true if most kitchens already have it' },
+    })),
   })),
 });
+
+const GROCERY_PROMPT = `You are a grocery list assistant. You are given numbered ingredient lines from several recipes. Combine them into a shopping list.
+
+Rules:
+- Merge lines for the same thing, even when worded differently ("1 clove garlic" and "2 garlic cloves, minced" become "3 cloves garlic"). Do not merge different products: garlic powder is not garlic, and green onions are not onions.
+- Add up quantities. "T" means tablespoon and "t" means teaspoon. If amounts can't be added, keep them as separate items.
+- Write each item as something to buy, without preparation notes such as "chopped" or "for serving".
+- A line naming several ingredients ("salt, garlic powder and onion powder") becomes several items, each listing that line number.
+- Every line number must appear in the "lines" of at least one item.
+- "staple" is true only for salt, pepper, cooking oils, flour, sugar and common dried herbs and spices.
+- Group by section: ${GROCERY_SECTIONS.join(', ')}`;
+
+// Everything the grocery list request needs, whichever model builds it
+function groceryRequest(ingredientLines) {
+  return {
+    system: GROCERY_PROMPT,
+    content: `Ingredient lines:\n${ingredientLines.map((line, i) => `${i + 1}. ${line}`).join('\n')}`,
+    schema: GROCERY_SCHEMA,
+  };
+}
 
 const MEAL_PLAN_SCHEMA = object({
   meals: list(object({
@@ -200,17 +224,9 @@ Example: ["Dinner", "Grilled", "Pork"]`,
   return categories;
 }
 
-async function generateGroceryList(ingredientStrings) {
-  return completeJson({
-    system: `You are a grocery list assistant. Given a list of raw ingredient strings from multiple recipes, consolidate and categorize them into a final grocery list.
-
-Rules:
-- Merge duplicates and variants (e.g. "1 clove garlic" + "2 garlic cloves" → "3 garlic cloves")
-- Sum quantities where possible; if units differ and can't be summed, keep them separate
-- Group by category: ${GROCERY_SECTIONS.join(', ')}`,
-    content: `Raw ingredients:\n${ingredientStrings.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
-    schema: GROCERY_SCHEMA,
-  });
+// Tested against Haiku 5.5, which was cheaper but added quantities up wrongly
+async function generateGroceryList(ingredientLines) {
+  return completeJson(groceryRequest(ingredientLines));
 }
 
 async function generateMealPlan(recipes, { mealCount, occasion, prepTime }) {
@@ -333,5 +349,5 @@ Give all values as strings with units (e.g. '420 kcal', '28g', '580mg'), or null
 module.exports = {
   extractRecipe, extractRecipeFromImage, suggestCategories, generateMealPlan, generateGroceryList,
   discoverRecipesStreaming, suggestFromIngredients, estimateNutrition, searchWebForImages,
-  readJson, parseRecipeLine, searchResultUrls,
+  readJson, parseRecipeLine, searchResultUrls, groceryRequest,
 };

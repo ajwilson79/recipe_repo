@@ -24,6 +24,7 @@ db.exec(`
 `);
 
 // Idempotent migrations for existing databases
+// (grocery_list gains its `cleared` column further down, after it is created)
 try { db.exec(`ALTER TABLE recipes ADD COLUMN categories TEXT NOT NULL DEFAULT '[]'`); } catch {}
 try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_recipes_source_url ON recipes (source_url) WHERE source_url IS NOT NULL`); } catch {}
 try { db.exec(`ALTER TABLE recipes ADD COLUMN servings INTEGER DEFAULT NULL`); } catch {}
@@ -54,6 +55,8 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )
 `);
+// A cleared list is remembered by id, so other devices know to remove their copy
+try { db.exec(`ALTER TABLE grocery_list ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0`); } catch {}
 
 const SORT_COLS = {
   newest: 'created_at DESC',
@@ -95,28 +98,48 @@ const stmts = {
   getMealPlanById: db.prepare(`SELECT * FROM meal_plans WHERE id = ?`),
   deleteMealPlan: db.prepare(`DELETE FROM meal_plans WHERE id = ?`),
   getList: db.prepare('SELECT * FROM grocery_list LIMIT 1'),
-  clearList: db.prepare('DELETE FROM grocery_list'),
+  deleteList: db.prepare('DELETE FROM grocery_list'),
   insertList: db.prepare('INSERT INTO grocery_list (id, titles, items) VALUES (?, ?, ?)'),
-  updateListItems: db.prepare('UPDATE grocery_list SET items = ? WHERE id = ?'),
+  updateList: db.prepare('UPDATE grocery_list SET titles = ?, items = ? WHERE id = ?'),
+  markListCleared: db.prepare(`UPDATE grocery_list SET cleared = 1, titles = '[]', items = '[]' WHERE id = ?`),
 };
 
+// The current list, or null if there is none or it has been cleared
 function readList() {
   const row = stmts.getList.get();
-  if (!row) return null;
+  if (!row || row.cleared) return null;
   return { id: row.id, titles: JSON.parse(row.titles), items: JSON.parse(row.items), createdAt: row.created_at };
 }
 
+function clearedListId() {
+  const row = stmts.getList.get();
+  return row?.cleared ? row.id : null;
+}
+
 const replaceList = db.transaction(({ id, titles, items }) => {
-  stmts.clearList.run();
+  stmts.deleteList.run();
   stmts.insertList.run(id, JSON.stringify(titles), JSON.stringify(items));
 });
 
-// Returns the updated list, or null if `id` is no longer the current one
-const changeList = db.transaction((id, changes) => {
+// Applies `update(list)` to the current list and returns the result, or null if
+// `id` is no longer the current one
+const updateList = db.transaction((id, update) => {
   const list = readList();
   if (!list || list.id !== id) return null;
-  stmts.updateListItems.run(JSON.stringify(applyChanges(list.items, changes)), id);
+  const { titles, items } = update(list);
+  stmts.updateList.run(JSON.stringify(titles), JSON.stringify(items), id);
   return readList();
+});
+
+const changeList = (id, changes) =>
+  updateList(id, list => ({ titles: list.titles, items: applyChanges(list.items, changes) }));
+
+// True if the list `id` is cleared, now or already
+const clearList = db.transaction((id) => {
+  if (clearedListId() === id) return true;
+  if (readList()?.id !== id) return false;
+  stmts.markListCleared.run(id);
+  return true;
 });
 
 function escapeLike(str) {
@@ -248,6 +271,9 @@ module.exports = {
     return readList();
   },
   changeList,
+  updateList,
+  clearList,
+  clearedListId,
 
   // Throws if the database can't be read
   ping() {
