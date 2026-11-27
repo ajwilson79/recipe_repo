@@ -8,7 +8,7 @@ const discoverModalClose = document.getElementById('discoverModalClose');
 const discoverModalBackdrop = document.getElementById('discoverModalBackdrop');
 const discoverModalBody = document.getElementById('discoverModalBody');
 
-const DIFFICULTY_COLOR = { Easy: '#2d6a4f', Medium: '#b36200', Hard: '#c0392b' };
+const DIFFICULTY_CLASS = { Easy: 'difficulty-easy', Medium: 'difficulty-medium', Hard: 'difficulty-hard' };
 
 let pendingImport = null;
 let skeletonsFilled = 0;
@@ -56,7 +56,7 @@ function createRecipeCard(recipe, idx) {
   const ingredientPills = (recipe.main_ingredients || [])
     .map(i => `<span class="discover-ingredient">${escHtml(i)}</span>`)
     .join('');
-  const diffColor = DIFFICULTY_COLOR[recipe.difficulty] || '#6b6b6b';
+  const diffClass = DIFFICULTY_CLASS[recipe.difficulty] || '';
 
   card.innerHTML = `
     <div class="discover-card-thumb-wrap">
@@ -73,7 +73,7 @@ function createRecipeCard(recipe, idx) {
       <div class="discover-meta">
         ${recipe.prep_time ? `<span class="discover-meta-item">⏱ <strong>Prep:</strong> ${escHtml(recipe.prep_time)}</span>` : ''}
         ${recipe.cook_time ? `<span class="discover-meta-item">🍳 <strong>Cook:</strong> ${escHtml(recipe.cook_time)}</span>` : ''}
-        ${recipe.difficulty ? `<span class="discover-meta-item discover-difficulty" style="color:${diffColor}">● ${escHtml(recipe.difficulty)}</span>` : ''}
+        ${recipe.difficulty ? `<span class="discover-meta-item discover-difficulty ${diffClass}">● ${escHtml(recipe.difficulty)}</span>` : ''}
         <a class="discover-source-link" href="${escHtml(recipe.url)}" target="_blank" rel="noopener">View original ↗</a>
       </div>
       <div class="discover-import-status"></div>

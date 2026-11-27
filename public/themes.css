@@ -1,0 +1,107 @@
+/*
+ * Every themeable value used by style.css. :root is the default theme (Garden).
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces and text */
+  --bg: #f7f5f2;
+  --surface: #ffffff;
+  --border: #e2ddd8;
+  --border-hover: #cdd8c8;
+  --text: #1a1a1a;
+  --text-muted: #6b6b6b;
+
+  /* Accents, with the text colour that sits on each */
+  --primary: #2d6a4f;
+  --primary-hover: #1b4332;
+  --on-primary: #fff;
+  --secondary: #4a6fa5;
+  --secondary-hover: #2c4f7c;
+  --on-secondary: #fff;
+  --danger: #c0392b;
+  --danger-hover: #96281b;
+  --on-danger: #fff;
+  --medium: #b36200;
+
+  /* Pale accent areas: chips, summaries, nutrition */
+  --tint: #edf6f0;
+  --tint-border: #c8e6d0;
+  --tint-strong: #d8f3dc;
+  --tint-strong-border: #b7e4c7;
+  --on-tint: #1b4332;
+  --panel-tint: #f0f7f4;
+  --panel-text: #2d4a3e;
+  --match-bg: #f8fdf9;
+  --neutral-bg: #f3f3f3;
+
+  /* Highlights and warnings */
+  --mark-bg: #fff3b0;
+  --warn-bg: #fff3cd;
+  --warn-text: #856404;
+  --warn-border: #ffc107;
+
+  /* Header */
+  --header-bg: #ffffff;
+  --header-border: #e2ddd8;
+  --header-title: #2d6a4f;
+  --header-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0,0,0,0.06);
+
+  /* Selection bar */
+  --bar-bg: #1a1a1a;
+  --bar-text: #fff;
+  --bar-border: rgba(255,255,255,0.3);
+  --bar-hover: rgba(255,255,255,0.1);
+
+  /* Cards, overlays and small controls */
+  --placeholder-bg: #f0f7f2;
+  --placeholder-glow: rgba(45,106,79,0.07);
+  --placeholder-ink: rgba(45,106,79,0.3);
+  --badge-bg: rgba(45,106,79,0.88);
+  --float-bg: rgba(255,255,255,0.92);
+  --float-bg-hover: #fff;
+  --float-ink: #c0392b;
+  --overlay: rgba(15,20,15,0.55);
+  --knob: #fff;
+  --skeleton: #ece9e4;
+  --skeleton-shine: #f5f2ee;
+
+  /* JeTeR hero: always a dark background with white text */
+  --hero-gradient: linear-gradient(120deg, #0f2d1f 0%, #1b4332 50%, #2d6a4f 100%);
+  --hero-glow: rgba(45,106,79,0.4);
+  --hero-glow-2: rgba(184,233,148,0.08);
+  --hero-accent: #95d5b2;
+  --hero-ring: rgba(149,213,178,0.2);
+  --hero-button-bg: #fff;
+  --hero-button-text: #2d6a4f;
+  --hero-button-hover: #f0f7f4;
+  --photo-filter: none;
+
+  /* Shape */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-media: 8px;
+  --radius: 10px;
+  --radius-tile: 12px;
+  --radius-lg: 14px;
+  --radius-sheet: 16px;
+  --radius-pill: 999px;
+  --line: 1px;
+  --line-strong: 1.5px;
+
+  /* Shadows */
+  --ring: rgba(45,106,79,0.14);
+  --shadow: 0 2px 10px rgba(0,0,0,0.07);
+  --shadow-hover: 0 8px 28px rgba(0,0,0,0.13);
+  --shadow-modal: 0 24px 80px rgba(0,0,0,0.22), 0 0 0 1px rgba(0,0,0,0.06);
+  --shadow-primary: 0 2px 8px rgba(45,106,79,0.25);
+  --shadow-primary-hover: 0 4px 14px rgba(45,106,79,0.35);
+  --shadow-secondary: 0 2px 8px rgba(74,111,165,0.2);
+  --shadow-secondary-hover: 0 4px 14px rgba(74,111,165,0.3);
+  --shadow-chip: 0 2px 8px rgba(45,106,79,0.3);
+
+  /* Type */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-body: 'Nunito Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --tagline-style: italic;
+}
