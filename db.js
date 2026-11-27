@@ -1,5 +1,6 @@
 const Database = require('better-sqlite3');
 const path = require('path');
+const { applyChanges } = require('./public/list-core');
 
 const db = new Database(path.join(process.env.DATA_DIR || __dirname, 'recipes.db'));
 
@@ -44,6 +45,16 @@ db.exec(`
   )
 `);
 
+// The current grocery list; there is only ever one
+db.exec(`
+  CREATE TABLE IF NOT EXISTS grocery_list (
+    id         TEXT PRIMARY KEY,
+    titles     TEXT NOT NULL,
+    items      TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
 const SORT_COLS = {
   newest: 'created_at DESC',
   oldest: 'created_at ASC',
@@ -83,7 +94,30 @@ const stmts = {
   ),
   getMealPlanById: db.prepare(`SELECT * FROM meal_plans WHERE id = ?`),
   deleteMealPlan: db.prepare(`DELETE FROM meal_plans WHERE id = ?`),
+  getList: db.prepare('SELECT * FROM grocery_list LIMIT 1'),
+  clearList: db.prepare('DELETE FROM grocery_list'),
+  insertList: db.prepare('INSERT INTO grocery_list (id, titles, items) VALUES (?, ?, ?)'),
+  updateListItems: db.prepare('UPDATE grocery_list SET items = ? WHERE id = ?'),
 };
+
+function readList() {
+  const row = stmts.getList.get();
+  if (!row) return null;
+  return { id: row.id, titles: JSON.parse(row.titles), items: JSON.parse(row.items), createdAt: row.created_at };
+}
+
+const replaceList = db.transaction(({ id, titles, items }) => {
+  stmts.clearList.run();
+  stmts.insertList.run(id, JSON.stringify(titles), JSON.stringify(items));
+});
+
+// Returns the updated list, or null if `id` is no longer the current one
+const changeList = db.transaction((id, changes) => {
+  const list = readList();
+  if (!list || list.id !== id) return null;
+  stmts.updateListItems.run(JSON.stringify(applyChanges(list.items, changes)), id);
+  return readList();
+});
 
 function escapeLike(str) {
   return str.replace(/[%_\\]/g, '\\$&');
@@ -207,6 +241,13 @@ module.exports = {
   deleteMealPlan(id) {
     return stmts.deleteMealPlan.run(id);
   },
+
+  getList: readList,
+  replaceList(list) {
+    replaceList(list);
+    return readList();
+  },
+  changeList,
 
   // Throws if the database can't be read
   ping() {

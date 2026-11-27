@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const db = require('./db');
+const { buildItems } = require('./public/list-core');
 const { version } = require('./package.json');
 const { fetchPageContent, closeBrowser, parseIngredient, decodeHtmlEntities } = require('./scraper');
 const { IMAGE_EXTENSIONS, isPixabayUrl, saveImageCopy, searchPixabay, cardImages } = require('./thumbnails');
@@ -380,6 +381,52 @@ app.get('/api/version', (req, res) => {
 app.get('/api/health', (req, res) => {
   db.ping();
   res.json({ ok: true });
+});
+
+// --- The saved grocery list, shared by all devices ---
+
+app.get('/api/list', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ list: db.getList() });
+});
+
+// Build a list from the chosen recipes and make it the current one
+app.post('/api/list', async (req, res) => {
+  const { ids } = req.body || {};
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ error: 'At least one recipe ID is required' });
+  }
+
+  try {
+    const recipes = ids.map(id => db.getRecipeById(Number(id))).filter(Boolean);
+    const ingredientStrings = recipes.flatMap(recipe =>
+      recipe.ingredients.map(i => [i.quantity, i.unit, i.name].filter(Boolean).join(' ')));
+    if (ingredientStrings.length === 0) {
+      return res.status(400).json({ error: 'No ingredients found for selected recipes' });
+    }
+
+    const { categories } = await generateGroceryList(ingredientStrings);
+    const list = db.replaceList({
+      id: crypto.randomUUID(),
+      titles: recipes.map(recipe => recipe.title),
+      items: buildItems(categories),
+    });
+    res.json({ list });
+  } catch (err) {
+    console.error('Grocery list error:', err.message);
+    res.status(500).json({ error: err.message || 'Failed to generate grocery list' });
+  }
+});
+
+// Check, add or remove items. Sent again if a phone didn't hear back.
+app.post('/api/list/changes', (req, res) => {
+  const { listId, changes } = req.body || {};
+  if (typeof listId !== 'string' || !Array.isArray(changes) || changes.length > 1000) {
+    return res.status(400).json({ error: 'listId and a list of changes are required' });
+  }
+  const list = db.changeList(listId, changes);
+  if (!list) return res.status(409).json({ error: 'That list has been replaced', list: db.getList() });
+  res.json({ list });
 });
 
 // Catch-all error handler — ensures Express errors (payload too large, bad JSON, etc.)
