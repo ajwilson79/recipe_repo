@@ -1,6 +1,6 @@
 // State
 let recipes = [];
-let selectedIds = new Set();
+const selected = new Map(); // id -> title; includes recipes hidden by search or filters
 let activeCategory = '';
 let pendingRecipe = null;
 let pendingCategories = [];
@@ -175,7 +175,7 @@ function renderGrid() {
     const card = document.createElement('div');
     card.className = 'recipe-card';
     card.dataset.id = recipe.id;
-    const isChecked = selectedIds.has(recipe.id);
+    const isChecked = selected.has(recipe.id);
     const cats = JSON.parse(recipe.categories || '[]');
     const catChips = cats.map(c => `<span class="card-category-chip">${escHtml(c)}</span>`).join('');
     const cookBadge = recipe.cook_count > 0
@@ -216,8 +216,8 @@ function renderGrid() {
 }
 
 function updateGroceryBtn() {
-  const any = selectedIds.size > 0;
-  selectedCount.textContent = selectedIds.size;
+  const any = selected.size > 0;
+  selectedCount.textContent = selected.size;
   groceryBtn.disabled = !any;
   clearSelectionBtn.disabled = !any;
   document.getElementById('selectionBar').classList.toggle('visible', any);
@@ -225,7 +225,7 @@ function updateGroceryBtn() {
 }
 
 clearSelectionBtn.addEventListener('click', () => {
-  selectedIds.clear();
+  selected.clear();
   renderGrid();
   updateGroceryBtn();
 });
@@ -240,7 +240,8 @@ async function loadRecipes() {
   if (activeCategory) params.set('category', activeCategory);
   const qs = params.toString();
   recipes = await api('GET', `/api/recipes${qs ? '?' + qs : ''}`);
-  selectedIds = new Set([...selectedIds].filter(id => recipes.some(r => r.id === id)));
+  // Keep every selection, picking up any title that has been edited
+  for (const r of recipes) if (selected.has(r.id)) selected.set(r.id, r.title);
   renderGrid();
   updateGroceryBtn();
 }
@@ -434,8 +435,8 @@ function setStatus(type, html) {
 recipeGrid.addEventListener('change', (e) => {
   if (!e.target.classList.contains('card-checkbox')) return;
   const id = Number(e.target.dataset.id);
-  if (e.target.checked) selectedIds.add(id);
-  else selectedIds.delete(id);
+  if (e.target.checked) selected.set(id, recipes.find(r => r.id === id).title);
+  else selected.delete(id);
   updateGroceryBtn();
 });
 
@@ -445,7 +446,7 @@ recipeGrid.addEventListener('click', async (e) => {
   if (!confirm('Delete this recipe?')) return;
   try {
     await api('DELETE', `/api/recipes/${id}`);
-    selectedIds.delete(id);
+    selected.delete(id);
     await loadCategoryFilter();
     await loadRecipes();
   } catch (err) {
@@ -965,21 +966,23 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMod
 
 // --- Grocery list ---
 groceryBtn.addEventListener('click', async () => {
-  if (selectedIds.size === 0) return;
+  if (selected.size === 0) return;
   groceryModalBody.innerHTML = '<div style="text-align:center;padding:3rem"><span class="spinner"></span> Generating grocery list with JeTeR…</div>';
   groceryModal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
+  const ids = [...selected.keys()];
+  const titles = [...selected.values()];
   try {
-    const result = await api('POST', '/api/grocery-list', { ids: [...selectedIds] });
-    lastGroceryData = result;
-    groceryModalBody.innerHTML = buildGroceryHTML(result);
+    const result = await api('POST', '/api/grocery-list', { ids });
+    lastGroceryData = { ...result, titles };
+    groceryModalBody.innerHTML = buildGroceryHTML(lastGroceryData);
   } catch (err) {
     groceryModalBody.innerHTML = `<p style="color:var(--danger)">${escHtml(err.message)}</p>`;
   }
 });
 
 function buildGroceryHTML(data) {
-  const selectedTitles = recipes.filter(r => selectedIds.has(r.id)).map(r => escHtml(r.title)).join(', ');
+  const selectedTitles = data.titles.map(escHtml).join(', ');
   const categoriesHTML = data.categories.map(cat => `
     <div class="grocery-category">
       <h3>${escHtml(cat.name)}</h3>
@@ -1008,7 +1011,7 @@ function buildGroceryHTML(data) {
 }
 
 function buildShareText(data) {
-  const titles = recipes.filter(r => selectedIds.has(r.id)).map(r => r.title).join(', ');
+  const titles = data.titles.join(', ');
   const body = data.categories
     .map(cat => `${cat.name.toUpperCase()}\n${cat.items.map(i => `• ${i}`).join('\n')}`)
     .join('\n\n');
